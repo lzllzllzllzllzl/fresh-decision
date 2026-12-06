@@ -1,5 +1,5 @@
-import { offsetDate } from './demo';
-import type { DailyPlan, DemandLevel, Product, Snapshot, Strategy } from './types';
+import { offsetDate } from './demo.js';
+import type { DailyPlan, DemandLevel, Product, Snapshot, Strategy } from './types.js';
 
 const money = (value: number) => Math.round(value * 100) / 100;
 const total = (values: number[]) => values.reduce((sum, value) => sum + value, 0);

@@ -1,8 +1,8 @@
 import type { ServerResponse } from 'node:http';
 import { z } from 'zod';
-import { body, contextSchema, respond, errorResponse, type ApiRequest } from '../src/server/http';
-import { snapshotWithFallback } from '../src/server/db';
-import { runAssistant } from '../src/server/assistant';
+import { body, contextSchema, respond, errorResponse, type ApiRequest } from '../src/server/http.js';
+import { snapshotWithFallback } from '../src/server/db.js';
+import { runAssistant } from '../src/server/assistant.js';
 
 const schema = contextSchema.extend({
   messages: z.array(z.object({ role: z.enum(['user','assistant']), content: z.string().min(1).max(3000) })).min(1).max(12),

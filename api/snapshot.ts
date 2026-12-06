@@ -1,7 +1,7 @@
 import type { ServerResponse } from 'node:http';
-import { scenarioSchema, respond, errorResponse, type ApiRequest } from '../src/server/http';
-import { snapshotWithFallback } from '../src/server/db';
-import { computePlan } from '../src/lib/planner';
+import { scenarioSchema, respond, errorResponse, type ApiRequest } from '../src/server/http.js';
+import { snapshotWithFallback } from '../src/server/db.js';
+import { computePlan } from '../src/lib/planner.js';
 
 export default async function handler(req: ApiRequest, res: ServerResponse) {
   if (req.method !== 'GET') return respond(res,405,{error:'仅支持 GET'});

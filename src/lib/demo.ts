@@ -1,4 +1,4 @@
-import type { Product, Snapshot } from './types';
+import type { Product, Snapshot } from './types.js';
 
 export const DEMO_DATE = '2026-12-06';
 export function offsetDate(date: string, days: number) {

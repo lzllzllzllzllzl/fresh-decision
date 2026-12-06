@@ -1,6 +1,6 @@
 import { neon } from '@neondatabase/serverless';
-import { applyScenario, createDemoSnapshot } from '../lib/demo';
-import type { ActionRecord, Scenario, Snapshot } from '../lib/types';
+import { applyScenario, createDemoSnapshot } from '../lib/demo.js';
+import type { ActionRecord, Scenario, Snapshot } from '../lib/types.js';
 
 export function database() {
   if (!process.env.DATABASE_URL) throw new Error('数据库未配置');

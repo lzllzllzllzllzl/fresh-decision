@@ -50,6 +50,7 @@ node --env-file=/path/to/private/runtime.env --import tsx scripts/seed.ts
 
 ```bash
 npm test
+npm run test:server
 node --import tsx scripts/verify-live.ts http://127.0.0.1:4173
 node --import tsx scripts/verify-revision.ts http://127.0.0.1:4173
 ```

@@ -8,7 +8,8 @@
     "build": "tsc --noEmit && vite build && tsx scripts/cloud-verify.ts",
     "preview": "vite preview --host 127.0.0.1",
     "seed": "tsx scripts/seed.ts",
-    "test": "tsx --test tests/*.test.ts"
+    "test": "tsx --test tests/*.test.ts",
+    "test:server": "tsc -p tsconfig.server.json && node --env-file-if-exists=.env.local scripts/verify-compiled.mjs"
   },
   "engines": {
     "node": ">=22"

@@ -1,8 +1,8 @@
 import { z } from 'zod';
-import { computePlan, forecastDemand } from '../lib/planner';
-import { offsetDate } from '../lib/demo';
-import type { ChatMessage, ChatResult, DailyPlan, DemandLevel, Snapshot, Strategy, ToolTrace } from '../lib/types';
-import { executionHistory } from './db';
+import { computePlan, forecastDemand } from '../lib/planner.js';
+import { offsetDate } from '../lib/demo.js';
+import type { ChatMessage, ChatResult, DailyPlan, DemandLevel, Snapshot, Strategy, ToolTrace } from '../lib/types.js';
+import { executionHistory } from './db.js';
 
 const productSchema = z.object({ product: z.string().max(40).optional() });
 const planSchema = z.object({ budget: z.number().min(0).max(100000).optional(),demandLevel:z.enum(['low','base','high']).optional(),applyToDashboard:z.boolean().optional() });

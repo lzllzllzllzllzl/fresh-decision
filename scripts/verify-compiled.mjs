@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import snapshot from '../.server-build/api/snapshot.js';
+import chat from '../.server-build/api/chat.js';
+import actions from '../.server-build/api/actions.js';
+assert.equal(typeof chat,'function');assert.equal(typeof actions,'function');
+let result;
+const response={statusCode:0,setHeader(){},end(text){result=JSON.parse(text);}};
+await snapshot({method:'GET',url:'/api/snapshot'},response);
+assert.equal(response.statusCode,200);
+assert.equal(result.snapshot.source,'neon');
+console.log('原生 Node ESM 三个 API 入口加载通过，数据库快照读取成功。');

@@ -1,9 +1,9 @@
 import type { ServerResponse } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { body, contextSchema, sessionSchema, respond, errorResponse, type ApiRequest } from '../src/server/http';
-import { database, executionHistory, readSnapshot } from '../src/server/db';
-import { computePlan } from '../src/lib/planner';
+import { body, contextSchema, sessionSchema, respond, errorResponse, type ApiRequest } from '../src/server/http.js';
+import { database, executionHistory, readSnapshot } from '../src/server/db.js';
+import { computePlan } from '../src/lib/planner.js';
 
 const actualSchema = z.object({
   id: z.string().uuid(), sessionId: sessionSchema,
