@@ -4,4 +4,5 @@ import App from './App';
 import './style.css';
 import './refresh.css';
 import './papercraft.css';
+import './history.css';
 createRoot(document.getElementById('root')!).render(<React.StrictMode><App /></React.StrictMode>);

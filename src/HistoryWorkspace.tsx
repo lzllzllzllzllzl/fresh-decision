@@ -1,0 +1,208 @@
+import { ArrowRight, BadgeCheck, BookOpen, CalendarDays, Check, ClipboardList, Clock, Plus, Sparkles, Stamp, TrendingDown } from 'lucide-react';
+import type { ActionRecord, Scenario, Strategy } from './lib/types';
+
+type Props = {
+  records: ActionRecord[];
+  strategyNames: Record<Strategy, string>;
+  scenarios: { id: Scenario; label: string; detail: string }[];
+  money: (n: number) => string;
+  onBackfill: (record: ActionRecord) => void;
+  onReview: () => void;
+  onGoToday: () => void;
+};
+
+const EXAMPLE = {
+  createdAt: '2026-12-06T13:28:25+08:00',
+  strategy: '平衡经营',
+  scenario: '日常经营',
+  pricingCount: 6,
+  restockCount: 26,
+  purchaseAmount: 588,
+  estimatedRevenue: 3063.08,
+  actualRevenue: 2930,
+  actualWaste: 0,
+  note: '旧批蓝莓 26 盒按 12.94 元全部售出；新批售出 27 盒、剩 17 盒；实际只进了 8 盒蓝莓；下午下雨，门口施工，散客比预期少；当天没有报损。',
+  pricing: [
+    ['蓝莓 BL-1203', '¥12.94'],
+    ['车厘子 CH-1204', '¥40.92'],
+    ['小番茄 TM-1204', '¥12.26'],
+  ],
+  restock: '蓝莓 10 盒 · 车厘子 14 盒 · 小番茄 2 盒',
+  review: '预期 ¥3,063.08，实际 ¥2,930，差 -¥133.08（-4.3%）；报损 0，与 26 盒临期蓝莓售罄一致。蓝莓实际只进 8 盒（方案 10 盒），新批剩 17 盒（方案预计 15 盒）。本会话没有单品销量单据，不能把差异归因到具体品类；下雨与施工可能有关，但不足以确认因果。下一轮先核实实余，再按低情景重算。',
+};
+
+function monthDay(value: string) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '12.06';
+  return date.toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit' }).replace('/', '.');
+}
+
+function clock(value: string) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '13:28';
+  return date.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false });
+}
+
+function signedMoney(value: number, money: (n: number) => string) {
+  return `${value >= 0 ? '+' : '-'}¥${money(Math.abs(value))}`;
+}
+
+export default function HistoryWorkspace({ records, strategyNames, scenarios, money, onBackfill, onReview, onGoToday }: Props) {
+  const sorted = [...records].sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt));
+  const filled = sorted.filter(record => record.actuals);
+  const actualTotal = filled.reduce((sum, record) => sum + (record.actuals?.revenue ?? 0), 0);
+  const latest = filled[0];
+  const latestDiff = latest ? (latest.actuals?.revenue ?? 0) - latest.plan.estimatedTodayRevenue : null;
+  const latestPct = latest && latest.plan.estimatedTodayRevenue ? (latestDiff! / latest.plan.estimatedTodayRevenue) * 100 : null;
+
+  return (
+    <div className="history-workspace">
+      <section className="history-overview" aria-label="复盘概览">
+        <div>
+          <span>我的记录</span>
+          <strong>{sorted.length}</strong>
+          <p>最近 12 条</p>
+        </div>
+        <div>
+          <span>已回填</span>
+          <strong>{filled.length}</strong>
+          <p>{sorted.length ? `${Math.round((filled.length / sorted.length) * 100)}% 完成` : '从今日经营开始'}</p>
+        </div>
+        <div>
+          <span>实际销售额合计</span>
+          <strong>{filled.length ? `¥${money(actualTotal)}` : '—'}</strong>
+          <p>仅统计已回填记录</p>
+        </div>
+        <div>
+          <span>最近一次偏差</span>
+          <strong className={latestDiff === null ? '' : latestDiff < 0 ? 'negative' : 'positive'}>{latestDiff === null ? '—' : signedMoney(latestDiff, money)}</strong>
+          <p>{latestPct === null ? '等待回填' : `${latestPct >= 0 ? '+' : ''}${latestPct.toFixed(1)}% · 对比方案预估`}</p>
+        </div>
+      </section>
+
+      <div className="history-method" aria-label="复盘方法">
+        <span><b>01</b>先对照预期与实际</span>
+        <span><b>02</b>再核对执行偏差</span>
+        <span><b>03</b>最后记录外部因素</span>
+      </div>
+
+      <article className="history-example">
+        <span className="example-stamp" aria-label="示例记录">示例<small>DEMO</small></span>
+        <div className="history-example-head">
+          <div>
+            <span className="history-kicker"><Stamp size={13}/>示例记录 · 演示数据</span>
+            <h2>从采用方案到复盘，一条记录长这样</h2>
+            <p>三个品类的一天：先采用定价与补货方案，再回填实际结果，最后让助手对照复盘。</p>
+          </div>
+          <span className="example-date"><CalendarDays size={13}/>{monthDay(EXAMPLE.createdAt)} · {clock(EXAMPLE.createdAt)}</span>
+        </div>
+
+        <div className="example-grid">
+          <section>
+            <span className="history-label"><BookOpen size={12}/>采用的方案</span>
+            <h3>{EXAMPLE.strategy}<span>{EXAMPLE.scenario}</span></h3>
+            <div className="example-facts">
+              <div><span>批次报价</span><strong>{EXAMPLE.pricingCount} 条</strong></div>
+              <div><span>新增采购</span><strong>{EXAMPLE.restockCount} 盒</strong></div>
+              <div><span>采购金额</span><strong>¥{money(EXAMPLE.purchaseAmount)}</strong></div>
+            </div>
+            <details className="history-plan">
+              <summary>查看采用的价格与采购量</summary>
+              <div className="history-plan-tags">
+                {EXAMPLE.pricing.map(([label, price]) => <span key={label}>{label}<b>{price}</b></span>)}
+              </div>
+              <p className="history-plan-note">另有 3 个新批次按当日建议价；采购 {EXAMPLE.restock}。</p>
+            </details>
+          </section>
+
+          <section>
+            <span className="history-label"><BadgeCheck size={12}/>实际结果</span>
+            <div className="example-result">
+              <strong>¥{money(EXAMPLE.actualRevenue)}</strong>
+              <span>实际销售额</span>
+              <em>报损 {EXAMPLE.actualWaste} 盒</em>
+            </div>
+            <p className="example-note">{EXAMPLE.note}</p>
+          </section>
+        </div>
+
+        <div className="example-review">
+          <span className="history-label"><Sparkles size={12}/>助手复盘（节选）</span>
+          <p>{EXAMPLE.review}</p>
+        </div>
+        <footer className="example-foot">
+          <span><Check size={12}/>示例为演示数据，不会写入你的经营记录。</span>
+          <span>预期与实际对得上，复盘才有下一轮的输入。</span>
+        </footer>
+      </article>
+
+      <div className="history-list-head">
+        <div>
+          <span className="history-label"><ClipboardList size={12}/>我的复盘记录</span>
+          <h2>每一次采用，都留下可对照的结果</h2>
+        </div>
+        <span>{sorted.length} 条</span>
+      </div>
+
+      {sorted.length === 0 ? <div className="history-empty">
+        <span className="history-empty-icon"><ClipboardList size={22}/></span>
+        <div>
+          <h3>你还没有自己的复盘记录</h3>
+          <p>示例记录已经展示完整流程；在今日经营采用一次方案，就能生成你的第一条记录。</p>
+        </div>
+        <button onClick={onGoToday}>去今日经营<ArrowRight size={14}/></button>
+      </div> : <div className="history-list">
+        {sorted.map((record, index) => {
+          const actual = record.actuals;
+          const diff = actual?.revenue !== undefined ? actual.revenue - record.plan.estimatedTodayRevenue : null;
+          const pct = diff !== null && record.plan.estimatedTodayRevenue ? (diff / record.plan.estimatedTodayRevenue) * 100 : null;
+          const scenarioLabel = scenarios.find(item => item.id === record.scenario)?.label ?? record.plan.scenario;
+          return <article className={`history-card ${actual ? 'filled' : 'pending'}`} key={record.id} style={{ animationDelay: `${index * 55}ms` }}>
+            <div className="history-date">
+              <span>{monthDay(record.createdAt)}</span>
+              <small>{clock(record.createdAt)}</small>
+            </div>
+            <div className="history-body">
+              <header>
+                <div>
+                  <h3>{strategyNames[record.plan.strategy]}</h3>
+                  <span className="history-scenario">{scenarioLabel}</span>
+                </div>
+                <span className={`history-status ${actual ? 'filled' : 'pending'}`}>{actual ? <><BadgeCheck size={13}/>已回填</> : <><Clock size={13}/>待回填</>}</span>
+              </header>
+
+              <div className="history-metrics">
+                <div><span>方案预估</span><strong>¥{money(record.plan.estimatedTodayRevenue)}</strong></div>
+                <div><span>实际销售额</span><strong>{actual ? `¥${money(actual.revenue ?? 0)}` : '—'}</strong></div>
+                <div><span>偏差</span><strong className={diff === null ? '' : diff < 0 ? 'negative' : 'positive'}>{diff === null ? '—' : signedMoney(diff, money)}<small>{pct === null ? '' : `${pct >= 0 ? '+' : ''}${pct.toFixed(1)}%`}</small></strong></div>
+              </div>
+
+              {actual ? <div className="history-actual">
+                <p>{actual.note || '已回填实际销售额与报损。'}</p>
+                <button onClick={onReview}>让助手复盘<ArrowRight size={14}/></button>
+              </div> : <div className="history-pending-note">
+                <p>方案已保存；回填实际销售额、报损和执行情况后，助手才能复盘。</p>
+                <button className="primary-button" onClick={() => onBackfill(record)}><Plus size={14}/>回填经营结果</button>
+              </div>}
+
+              <details className="history-plan">
+                <summary>查看采用的价格与采购量</summary>
+                <div className="history-plan-tags">
+                  {record.plan.pricing.map(item => <span key={item.batchId}>{item.name} {item.batchId}<b>¥{money(item.suggestedPrice)}</b></span>)}
+                </div>
+                <div className="history-plan-tags restock">
+                  {record.plan.restock.map(item => <span key={item.productId}>{item.name}<b>{item.suggestedQuantity} 盒</b></span>)}
+                </div>
+              </details>
+            </div>
+          </article>;
+        })}
+      </div>}
+
+      <div className="history-footnote">
+        <TrendingDown size={13}/>
+        <span>偏差只说明结果与方案不同，不等于判断错误；先排除执行变化和外部因素，再决定下一轮怎么改。</span>
+      </div>
+    </div>
+  );
+}
