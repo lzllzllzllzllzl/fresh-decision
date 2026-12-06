@@ -1,0 +1,42 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { mkdir, writeFile } from 'node:fs/promises';
+import type { ChatResult, DailyPlan, Snapshot, ActionRecord } from '../src/lib/types';
+
+const url = process.argv[2];
+if(!url?.startsWith('https://'))throw new Error('请提供 https 线上地址');
+const sessionId = randomUUID();
+const context = { sessionId, scenario:'base', strategy:'balanced', budget:2000 };
+async function call<T>(path:string,data?:unknown,method='POST'):Promise<T>{
+  const res=await fetch(`${url}${path}`,data ? {method,headers:{'Content-Type':'application/json'},body:JSON.stringify(data),signal:AbortSignal.timeout(115000)}:{signal:AbortSignal.timeout(20000)});
+  assert.ok(res.ok,`HTTP ${res.status} ${path}`);
+  return res.json() as Promise<T>;
+}
+const result: {name:string;passed:boolean;data:unknown}[]=[];
+const base=await call<{snapshot:Snapshot;plans:DailyPlan[]}>('/api/snapshot');
+assert.equal(base.snapshot.source,'neon');assert.equal(base.snapshot.sales.length,126);
+const p=base.plans.find(p=>p.strategy==='balanced')!;
+assert.ok(p.pricing.filter(p=>p.daysLeft===0).every(p=>!p.reason.includes('抵扣')));
+result.push({name:'T5 跨天库存口径',passed:true,data:{source:base.snapshot.source,batches:base.snapshot.batches.length,expiryRows:p.pricing.filter(p=>p.daysLeft===0),restock:p.restock}});
+for(const c of [
+  {name:'T1 诉求模糊',scenario:'base',text:'最近不太好，你帮我看看。'},
+  {name:'T2 数据不足',scenario:'data-short',text:'蓝莓明天进多少？请说明历史样本和不确定性。'},
+  {name:'T3 工具失败',scenario:'tool-error',text:'请查蓝莓库存，告诉我今天卖多少钱、明天进多少。'},
+  {name:'T4 新信息改变决策',scenario:'new-order',text:'明天新加35盒蓝莓团购，要求新鲜批次。今天怎么卖，明天进多少？'},
+]){
+  const r=await call<ChatResult & {plan?:DailyPlan}>('/api/chat',{...context,scenario:c.scenario,messages:[{role:'user',content:c.text}]});
+  assert.ok(!r.content.includes('AI 暂时未完成'),'真实模型应完成回答');
+  if(c.scenario==='base')assert.match(r.content,/？|\?|哪|具体/);
+  if(c.scenario==='data-short')assert.match(r.content,/不足|样本|3|三|少|有限/);
+  if(c.scenario==='tool-error'){assert.ok(r.traces.some(t=>!t.ok));assert.match(r.content,/超时|失败|缺失|缺少|未能|无法/);}
+  if(c.scenario==='new-order'){assert.ok(r.plan);assert.ok(r.plan.restock.find(r=>r.productId==='blueberry')!.suggestedQuantity>p.restock.find(r=>r.productId==='blueberry')!.suggestedQuantity);}
+  result.push({name:c.name,passed:true,data:r});console.log(c.name,'通过',r.traces.map(t=>`${t.name}:${t.ok}`).join(','));
+}
+const action=await call<{id:string;records:ActionRecord[]}>('/api/actions',context);
+assert.ok(action.records.some(r=>r.id===action.id));
+const feedback=await call<{records:ActionRecord[]}>('/api/actions',{id:action.id,sessionId,actuals:{revenue:2100,waste:5,note:'验证记录：旧批按建议价销售，新批未改价；实际按保存方案补货。下午下雨客流减少。'}},'PATCH');
+assert.equal(feedback.records.find(r=>r.id===action.id)?.actuals?.waste,5);
+result.push({name:'持久化采用与实际动作回填',passed:true,data:{id:action.id,sessionId}});
+await mkdir('docs/verification',{recursive:true});
+await writeFile('docs/verification/live-results.json',JSON.stringify({url,checkedAt:new Date().toISOString(),results:result},null,2));
+console.log('全部线上验证通过；记录已保存 docs/verification/live-results.json');
