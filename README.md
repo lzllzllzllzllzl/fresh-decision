@@ -13,7 +13,7 @@ GitHub 私有仓库：https://github.com/lzllzllzllzllzl/fresh-decision
 - 真实调用 DeepSeek Flash，API 标识由模型接口验证为 `deepseek-flash`。
 - Neon PostgreSQL 保存库存、销售、行情、事件与执行记录，页面实时读取，销售数据可上传更新。
 - GitHub 托管源码，Vercel 部署前端和服务端 API。
-- 水果图片概览展示规格、库存、近七日均售与补货，增加销售走势和实际收入入口。
+- 折纸水果陈列台展示规格和库存；每个批次的折叠日历用一折表示一个剩余可售日，保留截止日、建议价与可展开的决策依据。
 - DeepSeek Flash 直接识别售货单图片或销售文字，店主核对结构化结果后保存 Neon；支持直接录入全天销售额。
 - 营业日为 2026-12-06，Asia/Shanghai；历史销量与行情为数据库初始化数据，预测与弹性为估算规则。
 
@@ -44,6 +44,8 @@ node --env-file=/path/to/private/runtime.env --import tsx scripts/seed.ts
 
 ## 操作与验证
 
+鲜度日历读取当前批次数据，按店铺营业日计算，截止当天仍显示一折，过期后显示零折。点击批次会同时选中对应的商品与价格曲线；窄屏改为逐品类陈列，并支持减少动态效果的系统设置。
+
 1. 从“蓝莓今天怎么卖，明天进多少？”开始，展开真实工具调用。
 2. 切换行情下调或新增团购情景，观察两张卡同步重算。
 3. 调整预算、经营做法或明日需求情景；订单不会随散客情景减少。
@@ -59,6 +61,6 @@ node --import tsx scripts/verify-live.ts http://127.0.0.1:4173
 node --import tsx scripts/verify-revision.ts http://127.0.0.1:4173
 ```
 
-计算与录入检查 10 项通过；真实 Neon、DeepSeek 的五条验收用例与采用/回填已通过。新增图片识别、文字汇总、数据库保存、防重与 AI 读取验证见 `docs/verification/receipt-results.json`。部署在 Vercel，生产与预览配置服务端数据库和模型环境变量。
+计算、录入与鲜度日历检查 12 项通过；真实 Neon、DeepSeek 的五条验收用例与采用/回填已通过。新增图片识别、文字汇总、数据库保存、防重与 AI 读取验证见 `docs/verification/receipt-results.json`。部署在 Vercel，生产与预览配置服务端数据库和模型环境变量。
 
 可选构建变量 `VERIFY_DEPLOYMENT_URL` 用于在 Vercel 云端构建环境验证已就绪的生产部署。它不进入客户端，也不参与日常构建。
