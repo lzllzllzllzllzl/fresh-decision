@@ -16,6 +16,7 @@ assert.match(review.content,/单品|品类/);
 assert.ok(!review.plan || review.plan.demandLevel==='base','仅回填当日雨情不能自动切换明日需求');
 const low=await ask('明天也担心散客变少，请按需求偏低的情景重算，同时给今天定价和明天补货。');
 assert.equal(low.plan?.demandLevel,'low');
+assert.ok(!/蓝莓.{0,70}预计清0/.test(low.content),'不能把预计剩余误写成预计售出');
 assert.equal(low.plan?.restock.find(r=>r.productId==='blueberry')?.confirmedOrders,35);
 assert.ok(low.plan!.restock.find(r=>r.productId==='blueberry')!.suggestedQuantity<45);
 await writeFile('docs/verification/revision-results.json',JSON.stringify({url,checkedAt:new Date().toISOString(),review,low},null,2));

@@ -32,7 +32,11 @@ for(const c of [
   if(c.scenario==='base')assert.match(r.content,/？|\?|哪|具体/);
   if(c.scenario==='data-short')assert.match(r.content,/不足|样本|3|三|少|有限/);
   if(c.scenario==='tool-error'){assert.ok(r.traces.some(t=>!t.ok));assert.match(r.content,/超时|失败|缺失|缺少|未能|无法/);}
-  if(c.scenario==='new-order'){assert.ok(r.plan);assert.ok(r.plan.restock.find(r=>r.productId==='blueberry')!.suggestedQuantity>p.restock.find(r=>r.productId==='blueberry')!.suggestedQuantity);}
+  if(c.scenario==='new-order'){
+    assert.ok(r.plan);assert.ok(r.plan.restock.find(r=>r.productId==='blueberry')!.suggestedQuantity>p.restock.find(r=>r.productId==='blueberry')!.suggestedQuantity);
+    const revenue=r.content.match(/平衡经营.{0,20}?收入[^\d]{0,8}(\d+(?:\.\d+)?)/);
+    if(revenue)assert.ok(Math.abs(Number(revenue[1])-r.plan.estimatedTodayRevenue)<1,'当前方案收入不能引用其他方案');
+  }
   result.push({name:c.name,passed:true,data:r});console.log(c.name,'通过',r.traces.map(t=>`${t.name}:${t.ok}`).join(','));
 }
 const action=await call<{id:string;records:ActionRecord[]}>('/api/actions',context);

@@ -85,7 +85,11 @@ ${options.summary ? '现在生成每日看板摘要：必须调用 compare_daily
               const a = planSchema.parse(args);
               const plans = (['steady','balanced','clearance'] as const).map(s => computePlan(snapshot,s,a.budget ?? budget,a.demandLevel??options.demandLevel??'base'));
               if(a.applyToDashboard || ((a.budget??budget)===budget && (a.demandLevel??options.demandLevel??'base')===(options.demandLevel??'base')))selectedPlan = plans.find(p => p.strategy === strategy);
-              result = { selected: strategy, plans }; break;
+              result = {
+                fieldGuide:'selectedPlan 是当前方案，回答其价格、采购与指标只引用这一对象。estimatedSold=预计售出，remaining=预计剩余；只有 daysLeft=0 是今天到期。comparisons 仅用于描述其他做法，不能混作当前方案。',
+                selectedPlan:plans.find(p=>p.strategy===strategy),
+                comparisons:plans.map(p=>({strategy:p.strategy,label:names[p.strategy],estimatedTodayRevenue:p.estimatedTodayRevenue,estimatedTodayGrossProfit:p.estimatedTodayGrossProfit,expiryRemaining:p.expiryRemaining,purchaseAmount:p.purchaseAmount})),
+              }; break;
             }
             case 'get_execution_history': {
               const records=await executionHistory(sessionId);
