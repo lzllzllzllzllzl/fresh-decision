@@ -37,6 +37,7 @@ export function receiptIssues(document:ReceiptDocument):string[] {
     if(Math.abs(cents-Math.round(document.totalAmount*100))>1)issues.push('明细金额合计与总额不一致，请核对折扣、退款或遗漏商品');
   }
   for(const item of document.items) {
+    if(item.productId && item.unit!=='盒')issues.push(`${item.name}：当前店内规格以盒计，请核对单位或暂不关联商品`);
     if(item.quantity!==null && item.unitPrice!==null && item.amount!==null &&
       Math.abs(Math.round(item.quantity*item.unitPrice*100)-Math.round(item.amount*100))>1)
       issues.push(`${item.name}：数量 × 单价与金额不一致，请核对折扣`);

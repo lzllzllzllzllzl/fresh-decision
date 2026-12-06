@@ -93,7 +93,7 @@ export default function SalesWorkspace({sessionId,date,records,onSaved,onReview}
         <div className="upload-input">
           <div className="input-mode"><button className={mode==='image'?'selected':''} disabled={busy} onClick={()=>setMode('image')}><FileImage size={16}/>售货单图片</button><button className={mode==='text'?'selected':''} disabled={busy} onClick={()=>setMode('text')}><FileText size={16}/>文字 / 销售额</button></div>
           {mode==='image'?<>
-            <input ref={input} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={e=>{void choose(e.target.files?.[0]);e.target.value='';}}/>
+            <input ref={input} aria-label="选择售货单图片" className="receipt-file-input" type="file" accept="image/jpeg,image/png,image/webp" disabled={busy} onChange={e=>{void choose(e.target.files?.[0]);e.target.value='';}}/>
             <div className={`upload-drop ${dragging?'dragging':''} ${image?'has-image':''}`} onDragOver={e=>{e.preventDefault();setDragging(true);}} onDragLeave={()=>setDragging(false)} onDrop={e=>{e.preventDefault();setDragging(false);void choose(e.dataTransfer.files[0]);}}>
               {image?<><img src={image} alt="待识别的售货单"/><button aria-label="移除图片" className="remove-upload" disabled={busy} onClick={()=>{setImage('');setDocument(null);}}><X size={16}/></button><span className="upload-filename">{filename}</span></>:<button className="drop-action" disabled={busy} onClick={()=>input.current?.click()}><span className="upload-symbol"><Upload size={29}/></span><strong>点击上传，或把图片拖到这里</strong><span>售货单、收银小票、今日销售汇总截图</span><small>JPG / PNG / WebP · 原图不超过 12 MB</small></button>}
             </div>

@@ -22,6 +22,8 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
     if(request.action==='extract')return respond(res,200,await extractReceipt(request));
     return respond(res,200,await saveReceipt(request));
   }catch(error) {
-    respond(res,error instanceof z.ZodError?400:503,{error:error instanceof z.ZodError?'图片或销售字段不合法，请检查格式和文件大小':error instanceof Error && !/数据库|fetch|query|relation/i.test(error.message)?error.message:'销售数据暂时无法保存，请稍后重试'});
+    const message=error instanceof Error?error.message:'';
+    const expected=/^(识别|DeepSeek|模型|请补充|明细金额|请求过长)/.test(message)||message.includes('数量 × 单价与金额不一致');
+    respond(res,error instanceof z.ZodError?400:503,{error:error instanceof z.ZodError?'图片或销售字段不合法，请检查格式和文件大小':expected?message:'销售数据暂时无法保存，请稍后重试'});
   }
 }

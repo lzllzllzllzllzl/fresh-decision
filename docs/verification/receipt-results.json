@@ -1,0 +1,153 @@
+{
+  "url": "http://127.0.0.1:4173",
+  "checkedAt": "2026-12-06T04:07:13.870Z",
+  "sessionId": "872c09ca-46d1-4b97-9b8f-912f59b9e826",
+  "tests": [
+    "真实图片识别日期、商品数量与实收",
+    "Neon 保存并回读",
+    "同单号不同照片防重",
+    "文字全天销售汇总无虚构明细",
+    "AI 读取销售记录并按汇总优先计算"
+  ],
+  "extracted": {
+    "document": {
+      "scope": "receipt",
+      "saleDate": "2026-12-06",
+      "receiptNumber": "VISION-TEST-20261206-01",
+      "merchant": "青禾水果店",
+      "totalAmount": 363.3,
+      "items": [
+        {
+          "name": "蓝莓 125g/盒",
+          "productId": "blueberry",
+          "quantity": 10,
+          "unit": "盒",
+          "unitPrice": 19.9,
+          "amount": 199
+        },
+        {
+          "name": "车厘子 500g/盒",
+          "productId": "cherry",
+          "quantity": 2,
+          "unit": "盒",
+          "unitPrice": 49.9,
+          "amount": 99.8
+        },
+        {
+          "name": "小番茄 500g/盒",
+          "productId": "tomato",
+          "quantity": 5,
+          "unit": "盒",
+          "unitPrice": 12.9,
+          "amount": 64.5
+        }
+      ],
+      "rawText": "青禾水果店 · 测试售货单\n销售日期：2026-12-06\n单号：VISION-TEST-20261206-01\n--------------------------------\n商品 数量 单价 金额\n蓝莓 125g/盒 10 19.90 199.00\n车厘子 500g/盒 2 49.90 99.80\n小番茄 500g/盒 5 12.90 64.50\n--------------------------------\n实收合计：363.30 元\n仅为功能验证的模拟售货单",
+      "warnings": [
+        "图片标注为测试/模拟售货单，请核对是否为真实销售凭证。"
+      ]
+    },
+    "model": "deepseek-flash",
+    "fingerprint": "3eb7ac080a1e22f8d66c7abbc1aba3685b491658397f6e4623e8ee4740cb8933"
+  },
+  "text": {
+    "document": {
+      "scope": "day-summary",
+      "saleDate": "2026-12-06",
+      "receiptNumber": null,
+      "merchant": null,
+      "totalAmount": 2100,
+      "items": [],
+      "rawText": "2026年12月6日全天销售汇总，实际销售额2100元。没有商品销量明细。",
+      "warnings": [
+        "未提供商品销量明细，items为空"
+      ]
+    },
+    "model": "deepseek-flash",
+    "fingerprint": "6cd0dd8f80b3f565bfc30f47e8c2951f127119402e89e7903602c7f08ae26c7c"
+  },
+  "records": [
+    {
+      "id": "85e109d1-0d64-4206-8f28-e95317cbf835",
+      "sessionId": "872c09ca-46d1-4b97-9b8f-912f59b9e826",
+      "filename": "全天销售汇总",
+      "source": "text",
+      "document": {
+        "items": [],
+        "scope": "day-summary",
+        "rawText": "2026年12月6日全天销售汇总，实际销售额2100元。没有商品销量明细。",
+        "merchant": null,
+        "saleDate": "2026-12-06",
+        "warnings": [
+          "未提供商品销量明细，items为空"
+        ],
+        "totalAmount": 2100,
+        "receiptNumber": null
+      },
+      "createdAt": "2026-12-06T04:07:09.440Z"
+    },
+    {
+      "id": "57419fe9-332e-43b8-a117-48b6dc7e0aa2",
+      "sessionId": "872c09ca-46d1-4b97-9b8f-912f59b9e826",
+      "filename": "功能验证售货单.jpg",
+      "source": "image",
+      "document": {
+        "items": [
+          {
+            "name": "蓝莓 125g/盒",
+            "unit": "盒",
+            "amount": 199,
+            "quantity": 10,
+            "productId": "blueberry",
+            "unitPrice": 19.9
+          },
+          {
+            "name": "车厘子 500g/盒",
+            "unit": "盒",
+            "amount": 99.8,
+            "quantity": 2,
+            "productId": "cherry",
+            "unitPrice": 49.9
+          },
+          {
+            "name": "小番茄 500g/盒",
+            "unit": "盒",
+            "amount": 64.5,
+            "quantity": 5,
+            "productId": "tomato",
+            "unitPrice": 12.9
+          }
+        ],
+        "scope": "receipt",
+        "rawText": "青禾水果店 · 测试售货单\n销售日期：2026-12-06\n单号：VISION-TEST-20261206-01\n--------------------------------\n商品 数量 单价 金额\n蓝莓 125g/盒 10 19.90 199.00\n车厘子 500g/盒 2 49.90 99.80\n小番茄 500g/盒 5 12.90 64.50\n--------------------------------\n实收合计：363.30 元\n仅为功能验证的模拟售货单",
+        "merchant": "青禾水果店",
+        "saleDate": "2026-12-06",
+        "warnings": [
+          "图片标注为测试/模拟售货单，请核对是否为真实销售凭证。"
+        ],
+        "totalAmount": 363.3,
+        "receiptNumber": "VISION-TEST-20261206-01"
+      },
+      "createdAt": "2026-12-06T04:07:07.580Z"
+    }
+  ],
+  "chat": {
+    "content": "**结论：** 实际录入今日销售额为 **2100元**；当前“平衡经营”方案模拟预计收入为 **3063.08元**，实际比模拟预计少 **963.08元**，约低31%。这只能说明差异，不能归因于具体单品或天气。\n\n**依据：** 全天汇总为2100元，已优先采用，未重复累加售货单。另一张售货单金额为363.3元，包含蓝莓10盒、车厘子2盒、小番茄5盒，但标注为测试或模拟单，请核对是否真实。\n\n**信息缺口：**\n- 全天汇总没有商品销量明细，无法拆出单品销量；\n- 售货单不代表全天，不同单位也不能直接相加；\n- 上传记录不自动扣减上午批次库存，也不覆盖模拟销量。\n\n如需修正单品需求，请补充各商品实际盒数。是否需要补录明细后重算？",
+    "traces": [
+      {
+        "name": "get_uploaded_sales",
+        "arguments": {},
+        "ok": true
+      },
+      {
+        "name": "compare_daily_plans",
+        "arguments": {
+          "budget": 2000,
+          "demandLevel": "base",
+          "applyToDashboard": false
+        },
+        "ok": true
+      }
+    ]
+  }
+}

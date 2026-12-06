@@ -133,7 +133,7 @@ export default function App() {
   return <div className="app">
     <aside className="sidebar">
       <a href={import.meta.env.BASE_URL} className="brand"><span className="brand-mark"><Leaf size={25}/></span><span>鲜算<small>FRESH DECISION</small></span></a>
-      <div className="store-label"><span className="store-avatar">青</span><div>青禾水果店<small>杭州 · 水果零售</small></div><ChevronDown size={14}/></div>
+      <div className="store-label"><span className="store-avatar">青</span><div>青禾水果店<small>单店 · 水果零售</small></div><ChevronDown size={14}/></div>
       <nav aria-label="主导航">
         <button className={tab==='today'?'active':''} onClick={()=>setTab('today')}><Sun size={19}/>今日经营<span className="nav-dot"/></button>
         <button className={tab==='inventory'?'active':''} onClick={()=>setTab('inventory')}><Package size={19}/>批次库存<span className="nav-count">6</span></button>
