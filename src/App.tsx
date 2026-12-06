@@ -148,7 +148,7 @@ export default function App() {
       <main className="main-grid">
         <div className="main-column">
           <div className="page-title"><div><div className="eyebrow">QINGHE FRUIT MARKET <span>营业日模拟</span></div><h1>{tabTitle}<span className="title-period">.</span></h1><p>{tab==='today'?'看清每一批水果，安排今天的售价和明天的进货。':tab==='inventory'?'按批次看数量、品质与剩余可售时间。':tab==='sales'?'上传售货单或销售汇总，核对后保存成可用数据。':'记录采用的方案，用实际经营结果复盘。'}</p></div><button className="quiet-button" onClick={()=>setShowSettings(true)}><Settings2 size={15}/>预算 ¥{budget.toLocaleString()}</button></div>
-          <div className="scenario-strip"><div><span className="scenario-icon"><RefreshCw size={15} className={loading?'spin':''}/></span><span>演示情景</span></div><select aria-label="演示情景" value={scenario} disabled={chatBusy} onChange={e=>setScenario(e.target.value as Scenario)}>{scenarios.map(s=><option value={s.id} key={s.id}>{s.label}</option>)}</select><span className="scenario-description">{currentScenario.detail}</span></div>
+          {tab!=='sales'&&<div className="scenario-strip"><div><span className="scenario-icon"><RefreshCw size={15} className={loading?'spin':''}/></span><span>演示情景</span></div><select aria-label="演示情景" value={scenario} disabled={chatBusy} onChange={e=>setScenario(e.target.value as Scenario)}>{scenarios.map(s=><option value={s.id} key={s.id}>{s.label}</option>)}</select><span className="scenario-description">{currentScenario.detail}</span></div>}
           {tab==='today' && <>
             <section className="fruit-overview" aria-label="在售水果概览">{snapshot.products.map(p=>{
               const rows=plan.pricing.filter(r=>r.productId===p.id);

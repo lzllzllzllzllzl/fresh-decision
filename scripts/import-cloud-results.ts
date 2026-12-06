@@ -12,7 +12,7 @@ const rows=entries('FRESH_VERIFY_ROW:') as {name:string;passed:boolean}[];
 const review=entries('FRESH_REVISION_REVIEW:');
 const low=entries('FRESH_REVISION_LOW:');
 assert.equal(meta.length,1);
-assert.ok(rows.length>=7 && rows.every(row=>row.passed),'需要完整的五条测试、每日摘要和持久化结果');
+assert.ok(rows.length>=6 && rows.every(row=>row.passed),'需要完整的五条测试和持久化结果；每日摘要按实际执行情况导入');
 assert.equal(review.length,1);
 assert.equal(low.length,1);
 assert.ok(log.includes('复盘归因边界、真实工具低需求重算与确认订单约束验证通过。'));

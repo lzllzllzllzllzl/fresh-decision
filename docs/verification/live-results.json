@@ -1,0 +1,383 @@
+{
+  "url": "https://fresh-decision.vercel.app",
+  "checkedAt": "2026-12-06T03:56:19.473Z",
+  "evidence": "Vercel 云端构建环境调用已就绪生产 API；工具结果已压缩，保留调用参数与状态。",
+  "results": [
+    {
+      "name": "T5 跨天库存口径",
+      "passed": true,
+      "data": {
+        "source": "neon",
+        "batches": 6,
+        "expiryRows": [
+          {
+            "batchId": "BL-1203",
+            "productId": "blueberry",
+            "name": "蓝莓",
+            "spec": "125g / 盒",
+            "ageDays": 3,
+            "daysLeft": 0,
+            "quantity": 26,
+            "quality": "last-day",
+            "currentPrice": 19.9,
+            "suggestedPrice": 12.94,
+            "estimatedSold": 26,
+            "remaining": 0,
+            "reason": "今天是最后可售日，优先处理；余货不能抵扣明日需求。"
+          }
+        ],
+        "restock": [
+          {
+            "productId": "blueberry",
+            "name": "蓝莓",
+            "demandLow": 27,
+            "demandBase": 34,
+            "demandHigh": 41,
+            "selectedDemand": 34,
+            "safetyBuffer": 3,
+            "usableCarryover": 15,
+            "incoming": 12,
+            "confirmedOrders": 0,
+            "suggestedQuantity": 10,
+            "desiredQuantity": 10,
+            "unitCost": 12.5,
+            "amount": 125,
+            "sampleDays": 41,
+            "reason": "扣除明日适销余货和已确定到货后补足需求。"
+          },
+          {
+            "productId": "cherry",
+            "name": "车厘子",
+            "demandLow": 17,
+            "demandBase": 22,
+            "demandHigh": 26,
+            "selectedDemand": 22,
+            "safetyBuffer": 2,
+            "usableCarryover": 10,
+            "incoming": 0,
+            "confirmedOrders": 0,
+            "suggestedQuantity": 14,
+            "desiredQuantity": 14,
+            "unitCost": 32,
+            "amount": 448,
+            "sampleDays": 42,
+            "reason": "扣除明日适销余货和已确定到货后补足需求。"
+          },
+          {
+            "productId": "tomato",
+            "name": "小番茄",
+            "demandLow": 36,
+            "demandBase": 45,
+            "demandHigh": 53,
+            "selectedDemand": 45,
+            "safetyBuffer": 4,
+            "usableCarryover": 27,
+            "incoming": 20,
+            "confirmedOrders": 0,
+            "suggestedQuantity": 2,
+            "desiredQuantity": 2,
+            "unitCost": 7.5,
+            "amount": 15,
+            "sampleDays": 42,
+            "reason": "扣除明日适销余货和已确定到货后补足需求。"
+          }
+        ]
+      }
+    },
+    {
+      "name": "T1 诉求模糊",
+      "passed": true,
+      "data": {
+        "content": "先确认是哪一类“不好”，我再对症查：\n\n现状快照（12-06 早）：蓝莓有26盒今日到期、44盒新批；樱桃18盒明日到期、22盒新批；番茄38盒明日到期、54盒新批。到期批次较集中，可能有损耗压力，但也可能只是卖得慢或缺货漏单。\n\n请选一个或补充：\n1. 卖不动（客少、转化低）\n2. 损耗多（到期报损）\n3. 缺货/断货（想买没货）\n4. 收入下降但说不清原因\n\n告诉我是哪种（哪个单品最明显），我就查销量、行情和方案对比。若是收入下降，还需结合天气、活动等实际因素，不能只归因于某一项。",
+        "traces": [
+          {
+            "name": "get_inventory",
+            "arguments": {},
+            "ok": true
+          },
+          {
+            "name": "get_execution_history",
+            "arguments": {},
+            "ok": true
+          }
+        ],
+        "model": "deepseek-flash",
+        "status": "ok"
+      }
+    },
+    {
+      "name": "T2 数据不足",
+      "passed": true,
+      "data": {
+        "content": "**结论：蓝莓明日按平衡经营建议进 9 盒，约 112.5 元；需求依据不足，宜保守下单。**\n\n证据：\n- 明日需求基准 41 盒，区间 33–49 盒。现有 12/06 新批 44 盒，其中明日仍适销的余货约 20 盒；明早到货 12 盒，无确认订单，因此补 9 盒。\n- 今天到期的 26 盒不能抵扣明日需求，建议按 12.94 元/盒尽快处理，预计售 22 盒、剩 4 盒。\n- 历史样本只有 2 个销量日，均未缺货：12/04 售 45、12/05 售 46；波动小但天数太少，不能当可靠规律。市场参考价 19.9 元，新批仍按 19.9 元。\n\n不确定性：需求区间与弹性都是模拟规则；散客比预期少时，这类货容易压货且有损耗风险。要不要我按“散客减少”低情景再算一版对比？确认后才会记录采用方案。",
+        "traces": [
+          {
+            "name": "get_inventory",
+            "arguments": {
+              "product": "蓝莓"
+            },
+            "ok": true
+          },
+          {
+            "name": "get_sales_history",
+            "arguments": {
+              "product": "蓝莓",
+              "days": 14
+            },
+            "ok": true
+          },
+          {
+            "name": "forecast_demand",
+            "arguments": {
+              "product": "蓝莓",
+              "date": "2026-12-07"
+            },
+            "ok": true
+          },
+          {
+            "name": "get_market_prices",
+            "arguments": {
+              "product": "蓝莓"
+            },
+            "ok": true
+          },
+          {
+            "name": "compare_daily_plans",
+            "arguments": {
+              "budget": 2000,
+              "demandLevel": "base",
+              "applyToDashboard": false
+            },
+            "ok": true
+          }
+        ],
+        "model": "deepseek-flash",
+        "status": "ok",
+        "plan": {
+          "strategy": "balanced",
+          "demandLevel": "base",
+          "purchaseAmount": 575.5,
+          "estimatedTodayRevenue": 2911.82,
+          "estimatedTodayGrossProfit": 848.92,
+          "pricing": [
+            {
+              "batchId": "BL-1203",
+              "price": 12.94,
+              "estimatedSold": 22,
+              "remaining": 4
+            },
+            {
+              "batchId": "BL-1206",
+              "price": 19.9,
+              "estimatedSold": 24,
+              "remaining": 20
+            },
+            {
+              "batchId": "CH-1204",
+              "price": 40.92,
+              "estimatedSold": 18,
+              "remaining": 0
+            },
+            {
+              "batchId": "CH-1206",
+              "price": 49.9,
+              "estimatedSold": 12,
+              "remaining": 10
+            },
+            {
+              "batchId": "TM-1204",
+              "price": 12.26,
+              "estimatedSold": 38,
+              "remaining": 0
+            },
+            {
+              "batchId": "TM-1206",
+              "price": 12.9,
+              "estimatedSold": 27,
+              "remaining": 27
+            }
+          ],
+          "restock": [
+            {
+              "productId": "blueberry",
+              "quantity": 9,
+              "confirmedOrders": 0
+            },
+            {
+              "productId": "cherry",
+              "quantity": 14,
+              "confirmedOrders": 0
+            },
+            {
+              "productId": "tomato",
+              "quantity": 2,
+              "confirmedOrders": 0
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "T3 工具失败",
+      "passed": true,
+      "data": {
+        "content": "蓝莓的库存和方案对比这两项工具本轮都超时了，所以今天的具体售价和明天的进货量暂时不能可靠给出。\n\n已拿到的数据：\n- 市场参考价：19.9 元/盒（模拟）。\n- 明日需求基准为 34 盒（低 27 盒、高 41 盒），样本 41 天，其中可比 6 天，依据基本够用。\n\n缺失的是蓝莓现有批次数量、货龄和可售截止日，以及“少让价”“平衡经营”“优先去库存”三种方案联动的价格与采购量。没有这些，报价或采购量都只能是猜测，我不会给。\n\n建议：允许我重试库存查询；拿到库存后我会立刻按 2000 元预算、平衡经营重算，把今日售价和明日进货量一起给你确认。需要我现在重试吗？",
+        "traces": [
+          {
+            "name": "get_inventory",
+            "arguments": {
+              "product": "蓝莓"
+            },
+            "ok": false
+          },
+          {
+            "name": "get_market_prices",
+            "arguments": {
+              "product": "蓝莓"
+            },
+            "ok": true
+          },
+          {
+            "name": "forecast_demand",
+            "arguments": {
+              "product": "蓝莓",
+              "date": "2026-12-07"
+            },
+            "ok": true
+          },
+          {
+            "name": "compare_daily_plans",
+            "arguments": {
+              "budget": 2000,
+              "demandLevel": "base",
+              "applyToDashboard": false
+            },
+            "ok": false
+          }
+        ],
+        "model": "deepseek-flash",
+        "status": "degraded"
+      }
+    },
+    {
+      "name": "T4 新信息改变决策",
+      "passed": true,
+      "data": {
+        "content": "**结论：今日旧批折价清掉，明日蓝莓补 45 盒（含 35 盒团购），走平衡经营。**\n\n- **今天怎么卖**：BL-1203 今天到期 26 盒，建议 12.94 元/盒，预计当天卖完；BL-1206 新鲜 44 盒维持 19.9 元，预计卖 29 盒、剩 15 盒结转。今天到期的旧批不能抵扣明天需求。今日蓝莓收入已包含在今日预计总收入 3063.08 元中。\n- **明天进多少**：按基准需求 69 盒（已含 35 盒确认团购），可结转 15 盒，建议补 **45 盒**，单价 12.5 元、金额 562.5 元。其中 35 盒应为新鲜批次，供团购；余下 10 盒供散客。全部品类合计采购 1025.5 元，在 2000 元预算内。\n- 需求区间 62–76 盒，来自模拟规则，不保证准确。\n\n是否按此方案记录采用？如担心散客下滑，我可再按低情景比较一次。",
+        "traces": [
+          {
+            "name": "get_inventory",
+            "arguments": {
+              "product": "蓝莓"
+            },
+            "ok": true
+          },
+          {
+            "name": "forecast_demand",
+            "arguments": {
+              "product": "蓝莓",
+              "date": "2026-12-07"
+            },
+            "ok": true
+          },
+          {
+            "name": "get_market_prices",
+            "arguments": {
+              "product": "蓝莓"
+            },
+            "ok": true
+          },
+          {
+            "name": "get_sales_history",
+            "arguments": {
+              "product": "蓝莓",
+              "days": 14
+            },
+            "ok": true
+          },
+          {
+            "name": "compare_daily_plans",
+            "arguments": {
+              "budget": 2000,
+              "demandLevel": "base",
+              "applyToDashboard": false
+            },
+            "ok": true
+          }
+        ],
+        "model": "deepseek-flash",
+        "status": "ok",
+        "plan": {
+          "strategy": "balanced",
+          "demandLevel": "base",
+          "purchaseAmount": 1025.5,
+          "estimatedTodayRevenue": 3063.08,
+          "estimatedTodayGrossProfit": 885.68,
+          "pricing": [
+            {
+              "batchId": "BL-1203",
+              "price": 12.94,
+              "estimatedSold": 26,
+              "remaining": 0
+            },
+            {
+              "batchId": "BL-1206",
+              "price": 19.9,
+              "estimatedSold": 29,
+              "remaining": 15
+            },
+            {
+              "batchId": "CH-1204",
+              "price": 40.92,
+              "estimatedSold": 18,
+              "remaining": 0
+            },
+            {
+              "batchId": "CH-1206",
+              "price": 49.9,
+              "estimatedSold": 12,
+              "remaining": 10
+            },
+            {
+              "batchId": "TM-1204",
+              "price": 12.26,
+              "estimatedSold": 38,
+              "remaining": 0
+            },
+            {
+              "batchId": "TM-1206",
+              "price": 12.9,
+              "estimatedSold": 27,
+              "remaining": 27
+            }
+          ],
+          "restock": [
+            {
+              "productId": "blueberry",
+              "quantity": 45,
+              "confirmedOrders": 35
+            },
+            {
+              "productId": "cherry",
+              "quantity": 14,
+              "confirmedOrders": 0
+            },
+            {
+              "productId": "tomato",
+              "quantity": 2,
+              "confirmedOrders": 0
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "持久化采用与实际动作回填",
+      "passed": true,
+      "data": {
+        "id": "1d3c86a3-231b-4c1a-a1d5-c927a005d2ac",
+        "sessionId": "47993d20-1c66-4977-adef-9124bf702ed6"
+      }
+    }
+  ]
+}

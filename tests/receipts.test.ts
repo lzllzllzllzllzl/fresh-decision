@@ -21,4 +21,5 @@ test('缺失字段与金额不符需要核对，不补造单品数量',()=>{
   assert.ok(receiptSchema.safeParse({...document,items:[]}).success);
   assert.ok(!receiptSchema.safeParse({...document,saleDate:'2026-02-30'}).success);
   assert.ok(!receiptSchema.safeParse({...document,totalAmount:-1}).success);
+  assert.equal(receiptIssues({...document,items:[{...document.items[0],unit:'斤'}]}).length,1);
 });

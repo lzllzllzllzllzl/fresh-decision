@@ -22,3 +22,6 @@ if(target){
   console.log(`FRESH_REVISION_REVIEW:${JSON.stringify(compact(revision.review))}`);
   console.log(`FRESH_REVISION_LOW:${JSON.stringify(compact(revision.low))}`);
 }
+if(process.env.VERIFY_SALES_URL) {
+  execFileSync(process.execPath,['--import','tsx','scripts/verify-sales.ts',process.env.VERIFY_SALES_URL],{stdio:'inherit'});
+}
