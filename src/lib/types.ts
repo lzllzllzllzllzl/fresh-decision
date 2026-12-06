@@ -1,6 +1,7 @@
 export type Quality = 'fresh' | 'good' | 'aging' | 'last-day';
 export type Scenario = 'base' | 'market-drop' | 'new-order' | 'data-short' | 'tool-error';
 export type Strategy = 'steady' | 'balanced' | 'clearance';
+export type DemandLevel = 'low' | 'base' | 'high';
 
 export interface Store {
   id: string;
@@ -95,6 +96,7 @@ export interface DailyPlan {
   id: string;
   scenario: Scenario;
   strategy: Strategy;
+  demandLevel: DemandLevel;
   date: string;
   nextDate: string;
   pricing: PricingRow[];

@@ -25,6 +25,20 @@ test('预算约束使用分计算；采购数量非负', () => {
     assert.ok(plan.restock.every(row => Number.isInteger(row.suggestedQuantity) && row.suggestedQuantity >= 0));
   }
 });
+test('折价使用整数分与整数百分比，半分按四舍五入', () => {
+  const plan = computePlan(createDemoSnapshot());
+  assert.equal(plan.pricing.find(r=>r.batchId==='BL-1203')?.suggestedPrice,12.94);
+});
+test('低需求情景减少散客补货，确认订单与品质约束保持不变', () => {
+  const snapshot=applyScenario(createDemoSnapshot(),'new-order');
+  const low=computePlan(snapshot,'balanced',2000,'low');
+  const base=computePlan(snapshot,'balanced',2000,'base');
+  const a=low.restock.find(r=>r.productId==='blueberry')!;
+  const b=base.restock.find(r=>r.productId==='blueberry')!;
+  assert.equal(a.confirmedOrders,35);
+  assert.ok(a.suggestedQuantity<b.suggestedQuantity);
+  assert.ok(a.suggestedQuantity+a.incoming+low.pricing.filter(p=>p.productId==='blueberry'&&p.quality==='fresh'&&p.daysLeft>=1).reduce((s,p)=>s+p.remaining,0)>=35);
+});
 test('新增新鲜批次订单增加蓝莓补货，基础快照不被修改', () => {
   const snapshot = createDemoSnapshot();
   const original = computePlan(snapshot);

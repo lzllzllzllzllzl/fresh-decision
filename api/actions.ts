@@ -17,7 +17,8 @@ export default async function handler(req: ApiRequest, res: ServerResponse) {
     }
     if (req.method === 'POST') {
       const c = contextSchema.parse(await body(req));
-      const plan = computePlan(await readSnapshot(c.scenario), c.strategy, c.budget);
+      if(c.scenario==='tool-error')return respond(res,409,{error:'库存工具失败，暂不能采用依赖库存的方案'});
+      const plan = computePlan(await readSnapshot(c.scenario), c.strategy, c.budget,c.demandLevel);
       const id = randomUUID();
       await database().query('INSERT INTO action_records(id,session_id,scenario,plan) VALUES($1,$2,$3,$4::jsonb)', [id,c.sessionId,c.scenario,JSON.stringify(plan)]);
       return respond(res,201,{ id, records: await executionHistory(c.sessionId) });

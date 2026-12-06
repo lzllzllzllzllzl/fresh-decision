@@ -3,10 +3,12 @@ import { z } from 'zod';
 export type ApiRequest = IncomingMessage & { body?: unknown; query?: Record<string,string|string[]> };
 export const scenarioSchema = z.enum(['base','market-drop','new-order','data-short','tool-error']);
 export const strategySchema = z.enum(['steady','balanced','clearance']);
+export const demandSchema = z.enum(['low','base','high']);
 export const sessionSchema = z.string().uuid();
 export const contextSchema = z.object({
   scenario: scenarioSchema.default('base'),
   strategy: strategySchema.default('balanced'),
+  demandLevel: demandSchema.default('base'),
   budget: z.number().min(0).max(100000).default(2000),
   sessionId: sessionSchema,
 });

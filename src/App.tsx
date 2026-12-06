@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { ArrowDownRight, ArrowRight, Check, ChevronDown, ChevronRight, CircleHelp, ClipboardList, CornerDownLeft, Leaf, MessageCircle, Package, Plus, RefreshCw, Send, Settings2, ShoppingBag, Sparkles, Sun, X } from 'lucide-react';
 import { applyScenario, createDemoSnapshot } from './lib/demo';
 import { computePlan } from './lib/planner';
-import type { ActionRecord, ChatMessage, ChatResult, DailyPlan, Scenario, Snapshot, Strategy, ToolTrace } from './lib/types';
+import type { ActionRecord, ChatMessage, ChatResult, DailyPlan, DemandLevel, Scenario, Snapshot, Strategy, ToolTrace } from './lib/types';
 
 type AIResult = ChatResult & { plan?: DailyPlan; dashboard?: { headline:string; reason:string; watch:string } };
 const PriceChart = lazy(()=>import('./Chart'));
@@ -24,6 +24,9 @@ async function api<T>(url:string, data?:unknown, method='POST'):Promise<T> {
 function TraceList({ traces }: { traces:ToolTrace[] }) {
   return <div className="traces">{traces.map(t => <details key={t.id}><summary><span className={`trace-dot ${t.ok?'':'failed'}`} />{t.name}<span>{t.ok?'完成':'失败'} · {t.durationMs}ms</span><ChevronDown size={12}/></summary><div className="trace-data"><strong>参数</strong><pre>{JSON.stringify(t.arguments,null,2)}</pre><strong>结果</strong><pre>{JSON.stringify(t.result,null,2)}</pre></div></details>)}</div>;
 }
+function MessageText({content}:{content:string}) {
+  return <div className="message-text">{content.split(/(\*\*[^*]+\*\*)/g).map((part,i)=>part.startsWith('**')?<strong key={i}>{part.slice(2,-2)}</strong>:part)}</div>;
+}
 
 export default function App() {
   const [sessionId] = useState(() => { let id = localStorage.getItem('fresh-session'); if(!id){id=crypto.randomUUID();localStorage.setItem('fresh-session',id);}return id; });
@@ -33,6 +36,7 @@ export default function App() {
   const [scenario,setScenario] = useState<Scenario>('base');
   const [strategy,setStrategy] = useState<Strategy>('balanced');
   const [budget,setBudget] = useState(2000);
+  const [demandLevel,setDemandLevel] = useState<DemandLevel>('base');
   const [productId,setProductId] = useState('blueberry');
   const [tab,setTab] = useState('today');
   const [summary,setSummary] = useState<AIResult|null>(null);
@@ -51,16 +55,16 @@ export default function App() {
   const [showSettings,setShowSettings] = useState(false);
   const summaryVersion = useRef(0);
   const chatEnd = useRef<HTMLDivElement>(null);
-  const plan = computePlan(snapshot,strategy,budget);
-  const allPlans = (['steady','balanced','clearance'] as const).map(s => computePlan(snapshot,s,budget));
+  const plan = computePlan(snapshot,strategy,budget,demandLevel);
+  const allPlans = (['steady','balanced','clearance'] as const).map(s => computePlan(snapshot,s,budget,demandLevel));
   const blocked = scenario === 'tool-error';
-  const context = {scenario,strategy,budget,sessionId};
+  const context = {scenario,strategy,budget,demandLevel,sessionId};
   const totalStock = snapshot.batches.reduce((s,b)=>s+b.quantity,0);
   const priority = plan.pricing.filter(p=>p.daysLeft===0);
   const currentScenario = scenarios.find(s=>s.id===scenario)!;
   const currentProduct = snapshot.products.find(p=>p.id===productId)!;
   const todayRows = plan.pricing.filter(p=>p.productId===productId);
-  const baseline = computePlan(createDemoSnapshot(),strategy,budget);
+  const baseline = computePlan(createDemoSnapshot(),strategy,budget,demandLevel);
   const beforeRestock = baseline.restock.reduce((s,r)=>s+r.suggestedQuantity,0);
   const nowRestock = plan.restock.reduce((s,r)=>s+r.suggestedQuantity,0);
 
@@ -81,7 +85,7 @@ export default function App() {
     setSummaryLoading(true);setSummary(null);
     fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...context,summary:true,messages:[{role:'user',content:'根据今天的数据，生成经营看板摘要；说明今日批次定价与次日补货如何联动。'}]}),signal:controller.signal}).then(r=>r.json()).then(result=>{if(version===summaryVersion.current)setSummary(result);}).catch(e=>{if(e.name!=='AbortError')setSummary({content:'每日摘要暂时不可用，可先查看规则计算的两张决策卡。',traces:[],model:'deepseek-flash',status:'degraded'});}).finally(()=>{if(version===summaryVersion.current)setSummaryLoading(false);});
     return ()=>controller.abort();
-  },[loaded,loading,scenario,strategy,budget]);
+  },[loaded,loading,scenario,strategy,budget,demandLevel]);
   useEffect(()=>{chatEnd.current?.scrollIntoView({behavior:'smooth',block:'nearest'});},[messages,chatBusy]);
   useEffect(()=>{if(!notice)return;const t=setTimeout(()=>setNotice(''),7000);return()=>clearTimeout(t);},[notice]);
 
@@ -92,6 +96,7 @@ export default function App() {
     try {
       const result = await api<AIResult>('/api/chat',{...context,messages:next.slice(-10).map(({role,content})=>({role,content}))});
       if(result.plan && result.plan.budget!==budget)setBudget(result.plan.budget);
+      if(result.plan && result.plan.demandLevel!==demandLevel)setDemandLevel(result.plan.demandLevel);
       setMessages([...next,{role:'assistant',content:result.content,result}]);
     }catch(e){setMessages([...next,{role:'assistant',content:e instanceof Error?e.message:'AI 服务暂时不可用，请重试。'}]);}
     finally{setChatBusy(false);}
@@ -151,6 +156,7 @@ export default function App() {
               <div className="chart-layout"><div>{blocked?<div className="chart-unavailable">库存工具失败，暂停价格曲线与建议</div>:<Suspense fallback={<div className="chart-unavailable">加载批次价格曲线…</div>}><PriceChart snapshot={snapshot} plan={plan} productId={productId}/></Suspense>}<p className="chart-caption">今天为建议价格；其余日期仅为模拟货龄折价示意，无真实历史报价。</p></div><div className="batch-inspector">{todayRows.map(r=><button onClick={()=>setSelectedBatch(selectedBatch===r.batchId?null:r.batchId)} key={r.batchId} className={selectedBatch===r.batchId?'chosen':''}><div><span className={`quality-label ${r.daysLeft===0?'urgent':''}`}>{r.daysLeft===0?'今天最后可售':r.ageDays===0?'今日新到':`还可售 ${r.daysLeft+1} 天`}</span><span>{r.quantity} 盒</span></div><div className="batch-price"><span>{r.batchId}<small>{r.ageDays} 天货龄</small></span><strong>{blocked?'—':`¥${money(r.suggestedPrice)}`}<small>/ 盒</small></strong></div>{selectedBatch===r.batchId && <p>{r.reason}{!blocked&&<><br/>预计售出 {r.estimatedSold} 盒，剩余 {r.remaining} 盒。</>}</p>}</button>)}<div className="inspector-note"><ArrowDownRight size={14}/>先卖旧批，新批保留合理售价</div></div></div>
             </section>
             <div className="section-heading decision-title"><div><span className="section-number">02</span><h2>今天怎么卖，明天怎么进</h2></div><div className="strategy-picker">{(['steady','balanced','clearance'] as const).map(s=><button className={strategy===s?'selected':''} onClick={()=>setStrategy(s)} key={s}>{strategyNames[s]}</button>)}</div></div>
+            <div className="demand-control"><span>明日散客需求情景</span><select aria-label="明日需求情景" value={demandLevel} disabled={chatBusy} onChange={e=>setDemandLevel(e.target.value as DemandLevel)}><option value="low">需求偏低</option><option value="base">基准需求</option><option value="high">需求偏高</option></select><small>已确认订单不随情景减少</small></div>
             <div className={`decision-grid ${blocked?'suspended':''}`}>
               <section className="decision-card"><div className="card-title"><span className="card-icon"><ShoppingBag size={18}/></span><div><h3>今日定价卡</h3><p>12 / 06 · 先卖临期批次</p></div><span className="unit-label">元 / 盒</span></div><div className="pricing-list">{plan.pricing.map(r=><div className="pricing-item" key={r.batchId}><div><strong>{r.name}<span className={r.daysLeft===0?'batch-tag urgent':'batch-tag'}>{r.daysLeft===0?'临期':r.ageDays===0?'新批':'旧批'}</span></strong><small>{r.batchId} · {r.quantity} 盒</small></div><div className="price-change">{r.suggestedPrice!==r.currentPrice && <del>¥{money(r.currentPrice)}</del>}<strong>{blocked?'—':`¥${money(r.suggestedPrice)}`}</strong></div></div>)}</div><div className="card-foot">今天到期的余货，不能留作明日销售。</div></section>
               <section className="decision-card restock-card"><div className="card-title"><span className="card-icon"><Package size={18}/></span><div><h3>次日补货卡</h3><p>12 / 07 · 扣除余货与在途</p></div><span className="unit-label">盒</span></div><div className="restock-list">{plan.restock.map(r=><div key={r.productId} className="restock-item"><div className="restock-line"><strong>{r.name}</strong><span>建议新增 <b>{blocked?'—':r.suggestedQuantity}</b> 盒</span></div><div className="demand-bar"><span style={{width:`${Math.min(100,100*r.usableCarryover/Math.max(1,r.demandBase))}%`}}/><i style={{width:`${Math.min(100,100*r.incoming/Math.max(1,r.demandBase))}%`}}/></div><p>预计需求 {r.demandLow}–{r.demandHigh} <span>·</span> 适销余货 {r.usableCarryover} <span>·</span> 在途 {r.incoming}</p>{r.confirmedOrders>0 && <small className="order-note">含新鲜批次团购 {r.confirmedOrders} 盒</small>}</div>)}</div><div className="purchase-total"><span>新增采购合计<small>预算 ¥{budget.toLocaleString()}</small></span><strong>{blocked?'—':`¥${money(plan.purchaseAmount)}`}</strong></div><div className="card-foot">需求区间为模拟估算；不确定时减少额外缓冲。</div></section>
@@ -162,7 +168,7 @@ export default function App() {
           {tab==='history' && <section className="history-section">{records.length===0?<div className="empty-state"><ClipboardList size={35}/><h2>还没有采用的方案</h2><p>在今日经营中确认方案后，可以回填实际成交、报损和执行动作。</p><button className="primary-button" onClick={()=>setTab('today')}>回到今日经营<ArrowRight size={15}/></button></div>:records.map(r=><article className="history-record" key={r.id}><div><strong>{strategyNames[r.plan.strategy]}<span>{scenarios.find(s=>s.id===r.scenario)?.label}</span></strong><small>保存于 {new Date(r.createdAt).toLocaleString('zh-CN')}</small></div><p>采用 {r.plan.pricing.length} 条批次报价 · 新增采购 {r.plan.restock.reduce((s,i)=>s+i.suggestedQuantity,0)} 盒 / ¥{money(r.plan.purchaseAmount)}</p><details><summary>查看实际采用的价格与采购量</summary><p>{r.plan.pricing.map(p=>`${p.name} ${p.batchId} ¥${money(p.suggestedPrice)}`).join('；')}</p><p>{r.plan.restock.map(p=>`${p.name} ${p.suggestedQuantity}盒`).join('；')}</p></details>{r.actuals?<div className="actual-result"><strong>实际销售额 ¥{money(r.actuals.revenue||0)} · 报损 {r.actuals.waste} 盒</strong><p>{r.actuals.note}</p><button onClick={()=>{setTab('today');void send('请读取经营记录，结合实际执行动作与外部因素，复盘预期与实际差异，说明判断需要如何调整。');}}>让助手复盘<ArrowRight size={14}/></button></div>:<button className="quiet-button" onClick={()=>{setFeedback(r);setFeedbackRevenue('');setFeedbackWaste('');setFeedbackNote('');}}><Plus size={14}/>回填经营结果</button>}</article>)}</section>}
           <footer className="main-footer"><span className="brand-word">鲜算</span><span>模拟数据 · 固定营业日 2026-12-06 · 更新于 09:00</span><a href="/framework/framework.html" target="_blank" rel="noreferrer">查看产品逻辑<ArrowRight size={12}/></a></footer>
         </div>
-        <aside className="assistant-panel"><div className="assistant-header"><span className="assistant-avatar"><Sparkles size={21}/></span><div><h2>经营助手</h2><p>DeepSeek Flash · 有依据地回答</p></div><span className="assistant-online"/></div><div className="conversation"><div className="assistant-welcome"><span className="tiny-label">从你的经营问题开始</span><h3>今天，有什么拿不准？</h3><p>可以问定价、补货或库存。<br/>我会先查数据，再和你一起判断。</p><div className="suggestions">{['蓝莓今天怎么卖，明天进多少？','最近生意不太好，帮我看看。','这次判断依据是什么？'].map(t=><button disabled={chatBusy||loading} onClick={()=>void send(t)} key={t}>{t}<ArrowRight size={14}/></button>)}</div></div>{messages.map((m,i)=><div className={`chat-message ${m.role}`} key={i}>{m.role==='assistant'&&<span className="message-label"><Sparkles size={13}/>鲜算{m.result?.status==='degraded'&&<small>数据或服务有缺口</small>}</span>}<div className="message-text">{m.content}</div>{m.result?.traces.length?<TraceList traces={m.result.traces}/>:null}</div>)}{chatBusy&&<div className="chat-progress"><span className="thinking-dots"><i/><i/><i/></span>正在理解问题、查询数据…<small>完成后会显示工具参数与结果</small></div>}<div ref={chatEnd}/></div><form className="chat-form" onSubmit={e=>{e.preventDefault();void send();}}><textarea aria-label="向经营助手提问" placeholder="比如：明天少进一点，会缺货吗？" value={input} disabled={chatBusy||loading} onChange={e=>setInput(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();void send();}}}/><div><span><CornerDownLeft size={11}/>发送 · Shift + Enter 换行</span><button aria-label="发送问题" type="submit" disabled={!input.trim()||chatBusy||loading}><Send size={16}/></button></div></form><div className="assistant-disclaimer"><span/>建议需确认，采用后仅保存演示记录</div></aside>
+        <aside className="assistant-panel"><div className="assistant-header"><span className="assistant-avatar"><Sparkles size={21}/></span><div><h2>经营助手</h2><p>DeepSeek Flash · 有依据地回答</p></div><span className="assistant-online"/></div><div className="conversation"><div className="assistant-welcome"><span className="tiny-label">从你的经营问题开始</span><h3>今天，有什么拿不准？</h3><p>可以问定价、补货或库存。<br/>我会先查数据，再和你一起判断。</p><div className="suggestions">{['蓝莓今天怎么卖，明天进多少？','最近生意不太好，帮我看看。','这次判断依据是什么？'].map(t=><button disabled={chatBusy||loading} onClick={()=>void send(t)} key={t}>{t}<ArrowRight size={14}/></button>)}</div></div>{messages.map((m,i)=><div className={`chat-message ${m.role}`} key={i}>{m.role==='assistant'&&<span className="message-label"><Sparkles size={13}/>鲜算{m.result?.status==='degraded'&&<small>数据或服务有缺口</small>}</span>}<MessageText content={m.content}/>{m.result?.traces.length?<TraceList traces={m.result.traces}/>:null}</div>)}{chatBusy&&<div className="chat-progress"><span className="thinking-dots"><i/><i/><i/></span>正在理解问题、查询数据…<small>完成后会显示工具参数与结果</small></div>}<div ref={chatEnd}/></div><form className="chat-form" onSubmit={e=>{e.preventDefault();void send();}}><textarea aria-label="向经营助手提问" placeholder="比如：明天少进一点，会缺货吗？" value={input} disabled={chatBusy||loading} onChange={e=>setInput(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();void send();}}}/><div><span><CornerDownLeft size={11}/>发送 · Shift + Enter 换行</span><button aria-label="发送问题" type="submit" disabled={!input.trim()||chatBusy||loading}><Send size={16}/></button></div></form><div className="assistant-disclaimer"><span/>建议需确认，采用后仅保存演示记录</div></aside>
       </main>
     </div>
     {notice && <div role="status" className="toast">{notice}<button aria-label="关闭提示" onClick={()=>setNotice('')}><X size={15}/></button></div>}

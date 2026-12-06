@@ -1,0 +1,1988 @@
+{
+  "url": "http://127.0.0.1:4173",
+  "checkedAt": "2026-12-06T03:30:09.428Z",
+  "results": [
+    {
+      "name": "T5 跨天库存口径",
+      "passed": true,
+      "data": {
+        "source": "neon",
+        "batches": 6,
+        "expiryRows": [
+          {
+            "batchId": "BL-1203",
+            "productId": "blueberry",
+            "name": "蓝莓",
+            "spec": "125g / 盒",
+            "ageDays": 3,
+            "daysLeft": 0,
+            "quantity": 26,
+            "quality": "last-day",
+            "currentPrice": 19.9,
+            "suggestedPrice": 12.94,
+            "estimatedSold": 26,
+            "remaining": 0,
+            "reason": "今天是最后可售日，优先处理；余货不能抵扣明日需求。"
+          }
+        ],
+        "restock": [
+          {
+            "productId": "blueberry",
+            "name": "蓝莓",
+            "demandLow": 27,
+            "demandBase": 34,
+            "demandHigh": 41,
+            "usableCarryover": 15,
+            "incoming": 12,
+            "confirmedOrders": 0,
+            "suggestedQuantity": 10,
+            "desiredQuantity": 10,
+            "unitCost": 12.5,
+            "amount": 125,
+            "sampleDays": 41,
+            "reason": "扣除明日适销余货和已确定到货后补足需求。"
+          },
+          {
+            "productId": "cherry",
+            "name": "车厘子",
+            "demandLow": 17,
+            "demandBase": 22,
+            "demandHigh": 26,
+            "usableCarryover": 10,
+            "incoming": 0,
+            "confirmedOrders": 0,
+            "suggestedQuantity": 14,
+            "desiredQuantity": 14,
+            "unitCost": 32,
+            "amount": 448,
+            "sampleDays": 42,
+            "reason": "扣除明日适销余货和已确定到货后补足需求。"
+          },
+          {
+            "productId": "tomato",
+            "name": "小番茄",
+            "demandLow": 36,
+            "demandBase": 45,
+            "demandHigh": 53,
+            "usableCarryover": 27,
+            "incoming": 20,
+            "confirmedOrders": 0,
+            "suggestedQuantity": 2,
+            "desiredQuantity": 2,
+            "unitCost": 7.5,
+            "amount": 15,
+            "sampleDays": 42,
+            "reason": "扣除明日适销余货和已确定到货后补足需求。"
+          }
+        ]
+      }
+    },
+    {
+      "name": "T1 诉求模糊",
+      "passed": true,
+      "data": {
+        "content": "先确认一下“不太好”具体指哪种：①卖不动（销量低、剩货多）②损耗多（到期报损高）③缺货（想买的没有）？或者是整体收入下降？\n\n你说清方向，我就查库存、销量和行情，再用方案对比给你定价+补货建议。",
+        "traces": [],
+        "model": "deepseek-flash",
+        "status": "ok"
+      }
+    },
+    {
+      "name": "T2 数据不足",
+      "passed": true,
+      "data": {
+        "content": "**结论：明天蓝莓建议补 9 盒**（约112.5元）；这比基准需求偏保守。\n\n- **需求依据**：历史仅 3 个可比较销售日（12/3–12/5），销量分别为32、45、46盒，**样本不足**；模拟预测次日低/基准/高为33/41/49盒，且无确认订单。\n- **库存依据**：明天可继续销售的余货约20盒，另有12盒在途；按基准需求计算，再补9盒即可。\n- **风险**：预测和价格弹性均由模拟规则生成，3天样本偏差可能较大；今日有26盒到期的老批次，建议按今日方案以12.94元优先清货，但**老批余货不能抵扣明日需求**。\n- **动作**：新批蓝莓维持19.9元；明天先按9盒补货，实际销量出来后再复核。是否记录采用这个演示方案？",
+        "traces": [
+          {
+            "id": "call_00_g5sCqlcQ1tGlFO3BW5JN0333",
+            "name": "get_inventory",
+            "arguments": {
+              "product": "蓝莓"
+            },
+            "result": {
+              "ok": true,
+              "source": "neon",
+              "asOf": "2026-12-06T09:00:00+08:00",
+              "data": [
+                {
+                  "id": "BL-1203",
+                  "productId": "blueberry",
+                  "arrivedOn": "2026-12-03",
+                  "sellBy": "2026-12-06",
+                  "quantity": 26,
+                  "cost": 13,
+                  "quality": "last-day"
+                },
+                {
+                  "id": "BL-1206",
+                  "productId": "blueberry",
+                  "arrivedOn": "2026-12-06",
+                  "sellBy": "2026-12-10",
+                  "quantity": 44,
+                  "cost": 12.5,
+                  "quality": "fresh"
+                }
+              ],
+              "warnings": [
+                "模拟数据与模拟规则"
+              ]
+            },
+            "durationMs": 1,
+            "ok": true
+          },
+          {
+            "id": "call_01_Umsu4RhUY0RGPTOcR1Bo0809",
+            "name": "get_sales_history",
+            "arguments": {
+              "product": "蓝莓",
+              "days": 42
+            },
+            "result": {
+              "ok": true,
+              "source": "neon",
+              "asOf": "2026-12-06T09:00:00+08:00",
+              "data": [
+                {
+                  "productId": "blueberry",
+                  "date": "2026-12-03",
+                  "quantity": 32,
+                  "price": 19.9,
+                  "stockout": false
+                },
+                {
+                  "productId": "blueberry",
+                  "date": "2026-12-04",
+                  "quantity": 45,
+                  "price": 19.9,
+                  "stockout": false
+                },
+                {
+                  "productId": "blueberry",
+                  "date": "2026-12-05",
+                  "quantity": 46,
+                  "price": 19.9,
+                  "stockout": false
+                }
+              ],
+              "warnings": [
+                "模拟数据与模拟规则"
+              ]
+            },
+            "durationMs": 1,
+            "ok": true
+          },
+          {
+            "id": "call_02_gBOyqUSHp6H2XPCCBQzo5038",
+            "name": "forecast_demand",
+            "arguments": {
+              "product": "蓝莓",
+              "date": "2026-12-07"
+            },
+            "result": {
+              "ok": true,
+              "source": "neon",
+              "asOf": "2026-12-06T09:00:00+08:00",
+              "data": [
+                {
+                  "product": "蓝莓",
+                  "low": 33,
+                  "base": 41,
+                  "high": 49,
+                  "walkinBase": 41,
+                  "confirmed": 0,
+                  "freshOrders": 0,
+                  "sampleDays": 3,
+                  "comparableDays": 3,
+                  "insufficient": true
+                }
+              ],
+              "warnings": [
+                "模拟数据与模拟规则"
+              ]
+            },
+            "durationMs": 1,
+            "ok": true
+          },
+          {
+            "id": "call_03_TWV8McoEOOd2Ali3nm5K3011",
+            "name": "get_market_prices",
+            "arguments": {
+              "product": "蓝莓"
+            },
+            "result": {
+              "ok": true,
+              "source": "neon",
+              "asOf": "2026-12-06T09:00:00+08:00",
+              "data": [
+                {
+                  "product": "蓝莓",
+                  "referencePrice": 19.9
+                }
+              ],
+              "warnings": [
+                "模拟数据与模拟规则"
+              ]
+            },
+            "durationMs": 0,
+            "ok": true
+          },
+          {
+            "id": "call_04_3v7eUpIZUbz2Jw9XbaP50129",
+            "name": "compare_daily_plans",
+            "arguments": {
+              "budget": 2000
+            },
+            "result": {
+              "ok": true,
+              "source": "neon",
+              "asOf": "2026-12-06T09:00:00+08:00",
+              "data": {
+                "selected": "balanced",
+                "plans": [
+                  {
+                    "id": "2026-12-06-data-short-steady-200000",
+                    "scenario": "data-short",
+                    "strategy": "steady",
+                    "date": "2026-12-06",
+                    "nextDate": "2026-12-07",
+                    "pricing": [
+                      {
+                        "batchId": "BL-1203",
+                        "productId": "blueberry",
+                        "name": "蓝莓",
+                        "spec": "125g / 盒",
+                        "ageDays": 3,
+                        "daysLeft": 0,
+                        "quantity": 26,
+                        "quality": "last-day",
+                        "currentPrice": 19.9,
+                        "suggestedPrice": 15.92,
+                        "estimatedSold": 19,
+                        "remaining": 7,
+                        "reason": "今天是最后可售日，优先处理；余货不能抵扣明日需求。"
+                      },
+                      {
+                        "batchId": "BL-1206",
+                        "productId": "blueberry",
+                        "name": "蓝莓",
+                        "spec": "125g / 盒",
+                        "ageDays": 0,
+                        "daysLeft": 4,
+                        "quantity": 44,
+                        "quality": "fresh",
+                        "currentPrice": 19.9,
+                        "suggestedPrice": 19.9,
+                        "estimatedSold": 25,
+                        "remaining": 19,
+                        "reason": "结合品质与模拟行情报价，保留合理收益。"
+                      },
+                      {
+                        "batchId": "CH-1204",
+                        "productId": "cherry",
+                        "name": "车厘子",
+                        "spec": "500g / 盒",
+                        "ageDays": 2,
+                        "daysLeft": 1,
+                        "quantity": 18,
+                        "quality": "aging",
+                        "currentPrice": 49.9,
+                        "suggestedPrice": 46.91,
+                        "estimatedSold": 16,
+                        "remaining": 2,
+                        "reason": "货龄较长，适度让价；优先于新批销售。"
+                      },
+                      {
+                        "batchId": "CH-1206",
+                        "productId": "cherry",
+                        "name": "车厘子",
+                        "spec": "500g / 盒",
+                        "ageDays": 0,
+                        "daysLeft": 6,
+                        "quantity": 22,
+                        "quality": "fresh",
+                        "currentPrice": 49.9,
+                        "suggestedPrice": 49.9,
+                        "estimatedSold": 13,
+                        "remaining": 9,
+                        "reason": "结合品质与模拟行情报价，保留合理收益。"
+                      },
+                      {
+                        "batchId": "TM-1204",
+                        "productId": "tomato",
+                        "name": "小番茄",
+                        "spec": "500g / 盒",
+                        "ageDays": 2,
+                        "daysLeft": 1,
+                        "quantity": 38,
+                        "quality": "good",
+                        "currentPrice": 12.9,
+                        "suggestedPrice": 12.9,
+                        "estimatedSold": 38,
+                        "remaining": 0,
+                        "reason": "结合品质与模拟行情报价，保留合理收益。"
+                      },
+                      {
+                        "batchId": "TM-1206",
+                        "productId": "tomato",
+                        "name": "小番茄",
+                        "spec": "500g / 盒",
+                        "ageDays": 0,
+                        "daysLeft": 5,
+                        "quantity": 54,
+                        "quality": "fresh",
+                        "currentPrice": 12.9,
+                        "suggestedPrice": 12.9,
+                        "estimatedSold": 26,
+                        "remaining": 28,
+                        "reason": "结合品质与模拟行情报价，保留合理收益。"
+                      }
+                    ],
+                    "restock": [
+                      {
+                        "productId": "blueberry",
+                        "name": "蓝莓",
+                        "demandLow": 33,
+                        "demandBase": 41,
+                        "demandHigh": 49,
+                        "usableCarryover": 19,
+                        "incoming": 12,
+                        "confirmedOrders": 0,
+                        "suggestedQuantity": 10,
+                        "desiredQuantity": 10,
+                        "unitCost": 12.5,
+                        "amount": 125,
+                        "sampleDays": 3,
+                        "reason": "扣除明日适销余货和已确定到货后补足需求。"
+                      },
+                      {
+                        "productId": "cherry",
+                        "name": "车厘子",
+                        "demandLow": 17,
+                        "demandBase": 22,
+                        "demandHigh": 26,
+                        "usableCarryover": 11,
+                        "incoming": 0,
+                        "confirmedOrders": 0,
+                        "suggestedQuantity": 13,
+                        "desiredQuantity": 13,
+                        "unitCost": 32,
+                        "amount": 416,
+                        "sampleDays": 42,
+                        "reason": "扣除明日适销余货和已确定到货后补足需求。"
+                      },
+                      {
+                        "productId": "tomato",
+                        "name": "小番茄",
+                        "demandLow": 36,
+                        "demandBase": 45,
+                        "demandHigh": 53,
+                        "usableCarryover": 28,
+                        "incoming": 20,
+                        "confirmedOrders": 0,
+                        "suggestedQuantity": 1,
+                        "desiredQuantity": 1,
+                        "unitCost": 7.5,
+                        "amount": 7.5,
+                        "sampleDays": 42,
+                        "reason": "扣除明日适销余货和已确定到货后补足需求。"
+                      }
+                    ],
+                    "budget": 2000,
+                    "purchaseAmount": 548.5,
+                    "estimatedTodayRevenue": 3024.84,
+                    "estimatedTodayGrossProfit": 1029.94,
+                    "expiryRemaining": 7,
+                    "warnings": [
+                      "需求区间与折价弹性来自模拟规则，不代表真实预测准确率。",
+                      "蓝莓只有 3 个非缺货历史日，需求依据不足；补货量仅供保守参考。"
+                    ],
+                    "recommendation": "优先处理今天到期的蓝莓，按批次报价；补货先扣除明日适销余货与在途货。"
+                  },
+                  {
+                    "id": "2026-12-06-data-short-balanced-200000",
+                    "scenario": "data-short",
+                    "strategy": "balanced",
+                    "date": "2026-12-06",
+                    "nextDate": "2026-12-07",
+                    "pricing": [
+                      {
+                        "batchId": "BL-1203",
+                        "productId": "blueberry",
+                        "name": "蓝莓",
+                        "spec": "125g / 盒",
+                        "ageDays": 3,
+                        "daysLeft": 0,
+                        "quantity": 26,
+                        "quality": "last-day",
+                        "currentPrice": 19.9,
+                        "suggestedPrice": 12.94,
+                        "estimatedSold": 22,
+                        "remaining": 4,
+                        "reason": "今天是最后可售日，优先处理；余货不能抵扣明日需求。"
+                      },
+                      {
+                        "batchId": "BL-1206",
+                        "productId": "blueberry",
+                        "name": "蓝莓",
+                        "spec": "125g / 盒",
+                        "ageDays": 0,
+                        "daysLeft": 4,
+                        "quantity": 44,
+                        "quality": "fresh",
+                        "currentPrice": 19.9,
+                        "suggestedPrice": 19.9,
+                        "estimatedSold": 24,
+                        "remaining": 20,
+                        "reason": "结合品质与模拟行情报价，保留合理收益。"
+                      },
+                      {
+                        "batchId": "CH-1204",
+                        "productId": "cherry",
+                        "name": "车厘子",
+                        "spec": "500g / 盒",
+                        "ageDays": 2,
+                        "daysLeft": 1,
+                        "quantity": 18,
+                        "quality": "aging",
+                        "currentPrice": 49.9,
+                        "suggestedPrice": 40.92,
+                        "estimatedSold": 18,
+                        "remaining": 0,
+                        "reason": "货龄较长，适度让价；优先于新批销售。"
+                      },
+                      {
+                        "batchId": "CH-1206",
+                        "productId": "cherry",
+                        "name": "车厘子",
+                        "spec": "500g / 盒",
+                        "ageDays": 0,
+                        "daysLeft": 6,
+                        "quantity": 22,
+                        "quality": "fresh",
+                        "currentPrice": 49.9,
+                        "suggestedPrice": 49.9,
+                        "estimatedSold": 12,
+                        "remaining": 10,
+                        "reason": "结合品质与模拟行情报价，保留合理收益。"
+                      },
+                      {
+                        "batchId": "TM-1204",
+                        "productId": "tomato",
+                        "name": "小番茄",
+                        "spec": "500g / 盒",
+                        "ageDays": 2,
+                        "daysLeft": 1,
+                        "quantity": 38,
+                        "quality": "good",
+                        "currentPrice": 12.9,
+                        "suggestedPrice": 12.26,
+                        "estimatedSold": 38,
+                        "remaining": 0,
+                        "reason": "结合品质与模拟行情报价，保留合理收益。"
+                      },
+                      {
+                        "batchId": "TM-1206",
+                        "productId": "tomato",
+                        "name": "小番茄",
+                        "spec": "500g / 盒",
+                        "ageDays": 0,
+                        "daysLeft": 5,
+                        "quantity": 54,
+                        "quality": "fresh",
+                        "currentPrice": 12.9,
+                        "suggestedPrice": 12.9,
+                        "estimatedSold": 27,
+                        "remaining": 27,
+                        "reason": "结合品质与模拟行情报价，保留合理收益。"
+                      }
+                    ],
+                    "restock": [
+                      {
+                        "productId": "blueberry",
+                        "name": "蓝莓",
+                        "demandLow": 33,
+                        "demandBase": 41,
+                        "demandHigh": 49,
+                        "usableCarryover": 20,
+                        "incoming": 12,
+                        "confirmedOrders": 0,
+                        "suggestedQuantity": 9,
+                        "desiredQuantity": 9,
+                        "unitCost": 12.5,
+                        "amount": 112.5,
+                        "sampleDays": 3,
+                        "reason": "扣除明日适销余货和已确定到货后补足需求。"
+                      },
+                      {
+                        "productId": "cherry",
+                        "name": "车厘子",
+                        "demandLow": 17,
+                        "demandBase": 22,
+                        "demandHigh": 26,
+                        "usableCarryover": 10,
+                        "incoming": 0,
+                        "confirmedOrders": 0,
+                        "suggestedQuantity": 14,
+                        "desiredQuantity": 14,
+                        "unitCost": 32,
+                        "amount": 448,
+                        "sampleDays": 42,
+                        "reason": "扣除明日适销余货和已确定到货后补足需求。"
+                      },
+                      {
+                        "productId": "tomato",
+                        "name": "小番茄",
+                        "demandLow": 36,
+                        "demandBase": 45,
+                        "demandHigh": 53,
+                        "usableCarryover": 27,
+                        "incoming": 20,
+                        "confirmedOrders": 0,
+                        "suggestedQuantity": 2,
+                        "desiredQuantity": 2,
+                        "unitCost": 7.5,
+                        "amount": 15,
+                        "sampleDays": 42,
+                        "reason": "扣除明日适销余货和已确定到货后补足需求。"
+                      }
+                    ],
+                    "budget": 2000,
+                    "purchaseAmount": 575.5,
+                    "estimatedTodayRevenue": 2911.82,
+                    "estimatedTodayGrossProfit": 848.92,
+                    "expiryRemaining": 4,
+                    "warnings": [
+                      "需求区间与折价弹性来自模拟规则，不代表真实预测准确率。",
+                      "蓝莓只有 3 个非缺货历史日，需求依据不足；补货量仅供保守参考。"
+                    ],
+                    "recommendation": "优先处理今天到期的蓝莓，按批次报价；补货先扣除明日适销余货与在途货。"
+                  },
+                  {
+                    "id": "2026-12-06-data-short-clearance-200000",
+                    "scenario": "data-short",
+                    "strategy": "clearance",
+                    "date": "2026-12-06",
+                    "nextDate": "2026-12-07",
+                    "pricing": [
+                      {
+                        "batchId": "BL-1203",
+                        "productId": "blueberry",
+                        "name": "蓝莓",
+                        "spec": "125g / 盒",
+                        "ageDays": 3,
+                        "daysLeft": 0,
+                        "quantity": 26,
+                        "quality": "last-day",
+                        "currentPrice": 19.9,
+                        "suggestedPrice": 11.54,
+                        "estimatedSold": 25,
+                        "remaining": 1,
+                        "reason": "今天是最后可售日，优先处理；余货不能抵扣明日需求。"
+                      },
+                      {
+                        "batchId": "BL-1206",
+                        "productId": "blueberry",
+                        "name": "蓝莓",
+                        "spec": "125g / 盒",
+                        "ageDays": 0,
+                        "daysLeft": 4,
+                        "quantity": 44,
+                        "quality": "fresh",
+                        "currentPrice": 19.9,
+                        "suggestedPrice": 18.91,
+                        "estimatedSold": 24,
+                        "remaining": 20,
+                        "reason": "结合品质与模拟行情报价，保留合理收益。"
+                      },
+                      {
+                        "batchId": "CH-1204",
+                        "productId": "cherry",
+                        "name": "车厘子",
+                        "spec": "500g / 盒",
+                        "ageDays": 2,
+                        "daysLeft": 1,
+                        "quantity": 18,
+                        "quality": "aging",
+                        "currentPrice": 49.9,
+                        "suggestedPrice": 35.93,
+                        "estimatedSold": 18,
+                        "remaining": 0,
+                        "reason": "货龄较长，适度让价；优先于新批销售。"
+                      },
+                      {
+                        "batchId": "CH-1206",
+                        "productId": "cherry",
+                        "name": "车厘子",
+                        "spec": "500g / 盒",
+                        "ageDays": 0,
+                        "daysLeft": 6,
+                        "quantity": 22,
+                        "quality": "fresh",
+                        "currentPrice": 49.9,
+                        "suggestedPrice": 47.41,
+                        "estimatedSold": 13,
+                        "remaining": 9,
+                        "reason": "结合品质与模拟行情报价，保留合理收益。"
+                      },
+                      {
+                        "batchId": "TM-1204",
+                        "productId": "tomato",
+                        "name": "小番茄",
+                        "spec": "500g / 盒",
+                        "ageDays": 2,
+                        "daysLeft": 1,
+                        "quantity": 38,
+                        "quality": "good",
+                        "currentPrice": 12.9,
+                        "suggestedPrice": 11.35,
+                        "estimatedSold": 38,
+                        "remaining": 0,
+                        "reason": "结合品质与模拟行情报价，保留合理收益。"
+                      },
+                      {
+                        "batchId": "TM-1206",
+                        "productId": "tomato",
+                        "name": "小番茄",
+                        "spec": "500g / 盒",
+                        "ageDays": 0,
+                        "daysLeft": 5,
+                        "quantity": 54,
+                        "quality": "fresh",
+                        "currentPrice": 12.9,
+                        "suggestedPrice": 12.26,
+                        "estimatedSold": 31,
+                        "remaining": 23,
+                        "reason": "结合品质与模拟行情报价，保留合理收益。"
+                      }
+                    ],
+                    "restock": [
+                      {
+                        "productId": "blueberry",
+                        "name": "蓝莓",
+                        "demandLow": 33,
+                        "demandBase": 41,
+                        "demandHigh": 49,
+                        "usableCarryover": 20,
+                        "incoming": 12,
+                        "confirmedOrders": 0,
+                        "suggestedQuantity": 9,
+                        "desiredQuantity": 9,
+                        "unitCost": 12.5,
+                        "amount": 112.5,
+                        "sampleDays": 3,
+                        "reason": "扣除明日适销余货和已确定到货后补足需求。"
+                      },
+                      {
+                        "productId": "cherry",
+                        "name": "车厘子",
+                        "demandLow": 17,
+                        "demandBase": 22,
+                        "demandHigh": 26,
+                        "usableCarryover": 9,
+                        "incoming": 0,
+                        "confirmedOrders": 0,
+                        "suggestedQuantity": 13,
+                        "desiredQuantity": 13,
+                        "unitCost": 32,
+                        "amount": 416,
+                        "sampleDays": 42,
+                        "reason": "扣除明日适销余货和已确定到货后补足需求。"
+                      },
+                      {
+                        "productId": "tomato",
+                        "name": "小番茄",
+                        "demandLow": 36,
+                        "demandBase": 45,
+                        "demandHigh": 53,
+                        "usableCarryover": 23,
+                        "incoming": 20,
+                        "confirmedOrders": 0,
+                        "suggestedQuantity": 2,
+                        "desiredQuantity": 2,
+                        "unitCost": 7.5,
+                        "amount": 15,
+                        "sampleDays": 42,
+                        "reason": "扣除明日适销余货和已确定到货后补足需求。"
+                      }
+                    ],
+                    "budget": 2000,
+                    "purchaseAmount": 543.5,
+                    "estimatedTodayRevenue": 2816.77,
+                    "estimatedTodayGrossProfit": 652.87,
+                    "expiryRemaining": 1,
+                    "warnings": [
+                      "需求区间与折价弹性来自模拟规则，不代表真实预测准确率。",
+                      "蓝莓只有 3 个非缺货历史日，需求依据不足；补货量仅供保守参考。"
+                    ],
+                    "recommendation": "优先处理今天到期的蓝莓，按批次报价；补货先扣除明日适销余货与在途货。"
+                  }
+                ]
+              },
+              "warnings": [
+                "模拟数据与模拟规则"
+              ]
+            },
+            "durationMs": 0,
+            "ok": true
+          }
+        ],
+        "model": "deepseek-flash",
+        "status": "ok",
+        "plan": {
+          "id": "2026-12-06-data-short-balanced-200000",
+          "scenario": "data-short",
+          "strategy": "balanced",
+          "date": "2026-12-06",
+          "nextDate": "2026-12-07",
+          "pricing": [
+            {
+              "batchId": "BL-1203",
+              "productId": "blueberry",
+              "name": "蓝莓",
+              "spec": "125g / 盒",
+              "ageDays": 3,
+              "daysLeft": 0,
+              "quantity": 26,
+              "quality": "last-day",
+              "currentPrice": 19.9,
+              "suggestedPrice": 12.94,
+              "estimatedSold": 22,
+              "remaining": 4,
+              "reason": "今天是最后可售日，优先处理；余货不能抵扣明日需求。"
+            },
+            {
+              "batchId": "BL-1206",
+              "productId": "blueberry",
+              "name": "蓝莓",
+              "spec": "125g / 盒",
+              "ageDays": 0,
+              "daysLeft": 4,
+              "quantity": 44,
+              "quality": "fresh",
+              "currentPrice": 19.9,
+              "suggestedPrice": 19.9,
+              "estimatedSold": 24,
+              "remaining": 20,
+              "reason": "结合品质与模拟行情报价，保留合理收益。"
+            },
+            {
+              "batchId": "CH-1204",
+              "productId": "cherry",
+              "name": "车厘子",
+              "spec": "500g / 盒",
+              "ageDays": 2,
+              "daysLeft": 1,
+              "quantity": 18,
+              "quality": "aging",
+              "currentPrice": 49.9,
+              "suggestedPrice": 40.92,
+              "estimatedSold": 18,
+              "remaining": 0,
+              "reason": "货龄较长，适度让价；优先于新批销售。"
+            },
+            {
+              "batchId": "CH-1206",
+              "productId": "cherry",
+              "name": "车厘子",
+              "spec": "500g / 盒",
+              "ageDays": 0,
+              "daysLeft": 6,
+              "quantity": 22,
+              "quality": "fresh",
+              "currentPrice": 49.9,
+              "suggestedPrice": 49.9,
+              "estimatedSold": 12,
+              "remaining": 10,
+              "reason": "结合品质与模拟行情报价，保留合理收益。"
+            },
+            {
+              "batchId": "TM-1204",
+              "productId": "tomato",
+              "name": "小番茄",
+              "spec": "500g / 盒",
+              "ageDays": 2,
+              "daysLeft": 1,
+              "quantity": 38,
+              "quality": "good",
+              "currentPrice": 12.9,
+              "suggestedPrice": 12.26,
+              "estimatedSold": 38,
+              "remaining": 0,
+              "reason": "结合品质与模拟行情报价，保留合理收益。"
+            },
+            {
+              "batchId": "TM-1206",
+              "productId": "tomato",
+              "name": "小番茄",
+              "spec": "500g / 盒",
+              "ageDays": 0,
+              "daysLeft": 5,
+              "quantity": 54,
+              "quality": "fresh",
+              "currentPrice": 12.9,
+              "suggestedPrice": 12.9,
+              "estimatedSold": 27,
+              "remaining": 27,
+              "reason": "结合品质与模拟行情报价，保留合理收益。"
+            }
+          ],
+          "restock": [
+            {
+              "productId": "blueberry",
+              "name": "蓝莓",
+              "demandLow": 33,
+              "demandBase": 41,
+              "demandHigh": 49,
+              "usableCarryover": 20,
+              "incoming": 12,
+              "confirmedOrders": 0,
+              "suggestedQuantity": 9,
+              "desiredQuantity": 9,
+              "unitCost": 12.5,
+              "amount": 112.5,
+              "sampleDays": 3,
+              "reason": "扣除明日适销余货和已确定到货后补足需求。"
+            },
+            {
+              "productId": "cherry",
+              "name": "车厘子",
+              "demandLow": 17,
+              "demandBase": 22,
+              "demandHigh": 26,
+              "usableCarryover": 10,
+              "incoming": 0,
+              "confirmedOrders": 0,
+              "suggestedQuantity": 14,
+              "desiredQuantity": 14,
+              "unitCost": 32,
+              "amount": 448,
+              "sampleDays": 42,
+              "reason": "扣除明日适销余货和已确定到货后补足需求。"
+            },
+            {
+              "productId": "tomato",
+              "name": "小番茄",
+              "demandLow": 36,
+              "demandBase": 45,
+              "demandHigh": 53,
+              "usableCarryover": 27,
+              "incoming": 20,
+              "confirmedOrders": 0,
+              "suggestedQuantity": 2,
+              "desiredQuantity": 2,
+              "unitCost": 7.5,
+              "amount": 15,
+              "sampleDays": 42,
+              "reason": "扣除明日适销余货和已确定到货后补足需求。"
+            }
+          ],
+          "budget": 2000,
+          "purchaseAmount": 575.5,
+          "estimatedTodayRevenue": 2911.82,
+          "estimatedTodayGrossProfit": 848.92,
+          "expiryRemaining": 4,
+          "warnings": [
+            "需求区间与折价弹性来自模拟规则，不代表真实预测准确率。",
+            "蓝莓只有 3 个非缺货历史日，需求依据不足；补货量仅供保守参考。"
+          ],
+          "recommendation": "优先处理今天到期的蓝莓，按批次报价；补货先扣除明日适销余货与在途货。"
+        }
+      }
+    },
+    {
+      "name": "T3 工具失败",
+      "passed": true,
+      "data": {
+        "content": "结论：库存接口超时，我拿不到蓝莓的可售批次，所以今天卖多少钱、明天进多少这两项我不能给你确定数，先别下单。\n\n已知的可靠信息：\n- 历史销量14天，每天30–54盒，多数在35–46盒；一直卖19.9元，没有缺货。\n- 明日需求预估：低27 / 基准34 / 高41盒（样本41天，可比6天，信息够用）。\n- 市场参考价仍是19.9元/盒。\n\n缺的是：今日库存、货龄、到期批次，以及联合方案比较的结果（同样调用超时），所以定价与补货不能定。\n\n动作建议：稍等几分钟我再重跑一次库存和方案比较；若到中午仍未恢复，你直接报一下店内蓝莓现有盒数和货龄，我按19.9元附近给区间建议。",
+        "traces": [
+          {
+            "id": "call_00_Vu5EbLuMK58re9g2PlJF4242",
+            "name": "get_inventory",
+            "arguments": {
+              "product": "蓝莓"
+            },
+            "result": {
+              "ok": false,
+              "error": "模拟库存工具超时；未获得可靠库存，不可给出确定定价或补货建议。",
+              "data": null
+            },
+            "durationMs": 1,
+            "ok": false
+          },
+          {
+            "id": "call_01_1EmO1XnefmlxxIGNvUPI2750",
+            "name": "get_sales_history",
+            "arguments": {
+              "product": "蓝莓",
+              "days": 14
+            },
+            "result": {
+              "ok": true,
+              "source": "neon",
+              "asOf": "2026-12-06T09:00:00+08:00",
+              "data": [
+                {
+                  "productId": "blueberry",
+                  "date": "2026-11-22",
+                  "quantity": 44,
+                  "price": 19.9,
+                  "stockout": false
+                },
+                {
+                  "productId": "blueberry",
+                  "date": "2026-11-23",
+                  "quantity": 36,
+                  "price": 19.9,
+                  "stockout": false
+                },
+                {
+                  "productId": "blueberry",
+                  "date": "2026-11-24",
+                  "quantity": 30,
+                  "price": 19.9,
+                  "stockout": false
+                },
+                {
+                  "productId": "blueberry",
+                  "date": "2026-11-25",
+                  "quantity": 39,
+                  "price": 19.9,
+                  "stockout": false
+                },
+                {
+                  "productId": "blueberry",
+                  "date": "2026-11-26",
+                  "quantity": 35,
+                  "price": 19.9,
+                  "stockout": false
+                },
+                {
+                  "productId": "blueberry",
+                  "date": "2026-11-27",
+                  "quantity": 48,
+                  "price": 19.9,
+                  "stockout": false
+                },
+                {
+                  "productId": "blueberry",
+                  "date": "2026-11-28",
+                  "quantity": 49,
+                  "price": 19.9,
+                  "stockout": false
+                },
+                {
+                  "productId": "blueberry",
+                  "date": "2026-11-29",
+                  "quantity": 54,
+                  "price": 19.9,
+                  "stockout": false
+                },
+                {
+                  "productId": "blueberry",
+                  "date": "2026-11-30",
+                  "quantity": 33,
+                  "price": 19.9,
+                  "stockout": false
+                },
+                {
+                  "productId": "blueberry",
+                  "date": "2026-12-01",
+                  "quantity": 40,
+                  "price": 19.9,
+                  "stockout": false
+                },
+                {
+                  "productId": "blueberry",
+                  "date": "2026-12-02",
+                  "quantity": 36,
+                  "price": 19.9,
+                  "stockout": false
+                },
+                {
+                  "productId": "blueberry",
+                  "date": "2026-12-03",
+                  "quantity": 32,
+                  "price": 19.9,
+                  "stockout": false
+                },
+                {
+                  "productId": "blueberry",
+                  "date": "2026-12-04",
+                  "quantity": 45,
+                  "price": 19.9,
+                  "stockout": false
+                },
+                {
+                  "productId": "blueberry",
+                  "date": "2026-12-05",
+                  "quantity": 46,
+                  "price": 19.9,
+                  "stockout": false
+                }
+              ],
+              "warnings": [
+                "模拟数据与模拟规则"
+              ]
+            },
+            "durationMs": 0,
+            "ok": true
+          },
+          {
+            "id": "call_02_5cPxAzpWbWwtm4VTIfQL4004",
+            "name": "get_market_prices",
+            "arguments": {
+              "product": "蓝莓"
+            },
+            "result": {
+              "ok": true,
+              "source": "neon",
+              "asOf": "2026-12-06T09:00:00+08:00",
+              "data": [
+                {
+                  "product": "蓝莓",
+                  "referencePrice": 19.9
+                }
+              ],
+              "warnings": [
+                "模拟数据与模拟规则"
+              ]
+            },
+            "durationMs": 0,
+            "ok": true
+          },
+          {
+            "id": "call_03_vQcE3ssOpoh090ZJeLBB6225",
+            "name": "forecast_demand",
+            "arguments": {
+              "product": "蓝莓",
+              "date": "2026-12-07"
+            },
+            "result": {
+              "ok": true,
+              "source": "neon",
+              "asOf": "2026-12-06T09:00:00+08:00",
+              "data": [
+                {
+                  "product": "蓝莓",
+                  "low": 27,
+                  "base": 34,
+                  "high": 41,
+                  "walkinBase": 34,
+                  "confirmed": 0,
+                  "freshOrders": 0,
+                  "sampleDays": 41,
+                  "comparableDays": 6,
+                  "insufficient": false
+                }
+              ],
+              "warnings": [
+                "模拟数据与模拟规则"
+              ]
+            },
+            "durationMs": 1,
+            "ok": true
+          },
+          {
+            "id": "call_04_Nw4AA2sss87RKGKqaEJ21751",
+            "name": "compare_daily_plans",
+            "arguments": {
+              "budget": 2000
+            },
+            "result": {
+              "ok": false,
+              "error": "模拟库存工具超时；未获得可靠库存，不可给出确定定价或补货建议。",
+              "data": null
+            },
+            "durationMs": 0,
+            "ok": false
+          }
+        ],
+        "model": "deepseek-flash",
+        "status": "degraded"
+      }
+    },
+    {
+      "name": "T4 新信息改变决策",
+      "passed": true,
+      "data": {
+        "content": "建议按 **balanced 方案** 执行：\n\n- **今天**：当天到期的旧批 26 盒降到 **12.94 元/盒** 清货；今天新到的 44 盒保持 **19.9 元/盒**，预计卖 29 盒，剩下 15 盒。\n- **明天**：蓝莓新补 **45 盒**，进价 **12.5 元/盒，共 562.50 元**；算上在途的 12 盒，到货后先检查新鲜度，并留出 **35 盒**供团购。今日剩下的 15 盒可用于散客销售。\n- 明天蓝莓需求基准为 **69 盒（区间 62–76 盒）**，本次参考了 41 天的样本。\n\n这些预测是基于模拟规则得出的，确认后我再记录演示方案。",
+        "traces": [
+          {
+            "id": "call_00_z2MK51QUwNnBRIzx5gA50414",
+            "name": "get_inventory",
+            "arguments": {
+              "product": "蓝莓"
+            },
+            "result": {
+              "ok": true,
+              "source": "neon",
+              "asOf": "2026-12-06T09:00:00+08:00",
+              "data": [
+                {
+                  "id": "BL-1203",
+                  "productId": "blueberry",
+                  "arrivedOn": "2026-12-03",
+                  "sellBy": "2026-12-06",
+                  "quantity": 26,
+                  "cost": 13,
+                  "quality": "last-day"
+                },
+                {
+                  "id": "BL-1206",
+                  "productId": "blueberry",
+                  "arrivedOn": "2026-12-06",
+                  "sellBy": "2026-12-10",
+                  "quantity": 44,
+                  "cost": 12.5,
+                  "quality": "fresh"
+                }
+              ],
+              "warnings": [
+                "模拟数据与模拟规则"
+              ]
+            },
+            "durationMs": 0,
+            "ok": true
+          },
+          {
+            "id": "call_01_bi9cwfu9EOvSzg0oKjKK4789",
+            "name": "get_sales_history",
+            "arguments": {
+              "product": "蓝莓",
+              "days": 14
+            },
+            "result": {
+              "ok": true,
+              "source": "neon",
+              "asOf": "2026-12-06T09:00:00+08:00",
+              "data": [
+                {
+                  "productId": "blueberry",
+                  "date": "2026-11-22",
+                  "quantity": 44,
+                  "price": 19.9,
+                  "stockout": false
+                },
+                {
+                  "productId": "blueberry",
+                  "date": "2026-11-23",
+                  "quantity": 36,
+                  "price": 19.9,
+                  "stockout": false
+                },
+                {
+                  "productId": "blueberry",
+                  "date": "2026-11-24",
+                  "quantity": 30,
+                  "price": 19.9,
+                  "stockout": false
+                },
+                {
+                  "productId": "blueberry",
+                  "date": "2026-11-25",
+                  "quantity": 39,
+                  "price": 19.9,
+                  "stockout": false
+                },
+                {
+                  "productId": "blueberry",
+                  "date": "2026-11-26",
+                  "quantity": 35,
+                  "price": 19.9,
+                  "stockout": false
+                },
+                {
+                  "productId": "blueberry",
+                  "date": "2026-11-27",
+                  "quantity": 48,
+                  "price": 19.9,
+                  "stockout": false
+                },
+                {
+                  "productId": "blueberry",
+                  "date": "2026-11-28",
+                  "quantity": 49,
+                  "price": 19.9,
+                  "stockout": false
+                },
+                {
+                  "productId": "blueberry",
+                  "date": "2026-11-29",
+                  "quantity": 54,
+                  "price": 19.9,
+                  "stockout": false
+                },
+                {
+                  "productId": "blueberry",
+                  "date": "2026-11-30",
+                  "quantity": 33,
+                  "price": 19.9,
+                  "stockout": false
+                },
+                {
+                  "productId": "blueberry",
+                  "date": "2026-12-01",
+                  "quantity": 40,
+                  "price": 19.9,
+                  "stockout": false
+                },
+                {
+                  "productId": "blueberry",
+                  "date": "2026-12-02",
+                  "quantity": 36,
+                  "price": 19.9,
+                  "stockout": false
+                },
+                {
+                  "productId": "blueberry",
+                  "date": "2026-12-03",
+                  "quantity": 32,
+                  "price": 19.9,
+                  "stockout": false
+                },
+                {
+                  "productId": "blueberry",
+                  "date": "2026-12-04",
+                  "quantity": 45,
+                  "price": 19.9,
+                  "stockout": false
+                },
+                {
+                  "productId": "blueberry",
+                  "date": "2026-12-05",
+                  "quantity": 46,
+                  "price": 19.9,
+                  "stockout": false
+                }
+              ],
+              "warnings": [
+                "模拟数据与模拟规则"
+              ]
+            },
+            "durationMs": 1,
+            "ok": true
+          },
+          {
+            "id": "call_02_GK50u0XSKFwcC39PdpHz0282",
+            "name": "get_market_prices",
+            "arguments": {
+              "product": "蓝莓"
+            },
+            "result": {
+              "ok": true,
+              "source": "neon",
+              "asOf": "2026-12-06T09:00:00+08:00",
+              "data": [
+                {
+                  "product": "蓝莓",
+                  "referencePrice": 19.9
+                }
+              ],
+              "warnings": [
+                "模拟数据与模拟规则"
+              ]
+            },
+            "durationMs": 0,
+            "ok": true
+          },
+          {
+            "id": "call_03_4SRM92ynvpJqyWUHWBXB1310",
+            "name": "forecast_demand",
+            "arguments": {
+              "product": "蓝莓",
+              "date": "2026-12-07"
+            },
+            "result": {
+              "ok": true,
+              "source": "neon",
+              "asOf": "2026-12-06T09:00:00+08:00",
+              "data": [
+                {
+                  "product": "蓝莓",
+                  "low": 62,
+                  "base": 69,
+                  "high": 76,
+                  "walkinBase": 34,
+                  "confirmed": 35,
+                  "freshOrders": 35,
+                  "sampleDays": 41,
+                  "comparableDays": 6,
+                  "insufficient": false
+                }
+              ],
+              "warnings": [
+                "模拟数据与模拟规则"
+              ]
+            },
+            "durationMs": 0,
+            "ok": true
+          },
+          {
+            "id": "call_04_Nw6IqslqAgHvBGXcq30v2523",
+            "name": "compare_daily_plans",
+            "arguments": {
+              "budget": 2000
+            },
+            "result": {
+              "ok": true,
+              "source": "neon",
+              "asOf": "2026-12-06T09:00:00+08:00",
+              "data": {
+                "selected": "balanced",
+                "plans": [
+                  {
+                    "id": "2026-12-06-new-order-steady-200000",
+                    "scenario": "new-order",
+                    "strategy": "steady",
+                    "date": "2026-12-06",
+                    "nextDate": "2026-12-07",
+                    "pricing": [
+                      {
+                        "batchId": "BL-1203",
+                        "productId": "blueberry",
+                        "name": "蓝莓",
+                        "spec": "125g / 盒",
+                        "ageDays": 3,
+                        "daysLeft": 0,
+                        "quantity": 26,
+                        "quality": "last-day",
+                        "currentPrice": 19.9,
+                        "suggestedPrice": 15.92,
+                        "estimatedSold": 23,
+                        "remaining": 3,
+                        "reason": "今天是最后可售日，优先处理；余货不能抵扣明日需求。"
+                      },
+                      {
+                        "batchId": "BL-1206",
+                        "productId": "blueberry",
+                        "name": "蓝莓",
+                        "spec": "125g / 盒",
+                        "ageDays": 0,
+                        "daysLeft": 4,
+                        "quantity": 44,
+                        "quality": "fresh",
+                        "currentPrice": 19.9,
+                        "suggestedPrice": 19.9,
+                        "estimatedSold": 29,
+                        "remaining": 15,
+                        "reason": "结合品质与模拟行情报价，保留合理收益。"
+                      },
+                      {
+                        "batchId": "CH-1204",
+                        "productId": "cherry",
+                        "name": "车厘子",
+                        "spec": "500g / 盒",
+                        "ageDays": 2,
+                        "daysLeft": 1,
+                        "quantity": 18,
+                        "quality": "aging",
+                        "currentPrice": 49.9,
+                        "suggestedPrice": 46.91,
+                        "estimatedSold": 16,
+                        "remaining": 2,
+                        "reason": "货龄较长，适度让价；优先于新批销售。"
+                      },
+                      {
+                        "batchId": "CH-1206",
+                        "productId": "cherry",
+                        "name": "车厘子",
+                        "spec": "500g / 盒",
+                        "ageDays": 0,
+                        "daysLeft": 6,
+                        "quantity": 22,
+                        "quality": "fresh",
+                        "currentPrice": 49.9,
+                        "suggestedPrice": 49.9,
+                        "estimatedSold": 13,
+                        "remaining": 9,
+                        "reason": "结合品质与模拟行情报价，保留合理收益。"
+                      },
+                      {
+                        "batchId": "TM-1204",
+                        "productId": "tomato",
+                        "name": "小番茄",
+                        "spec": "500g / 盒",
+                        "ageDays": 2,
+                        "daysLeft": 1,
+                        "quantity": 38,
+                        "quality": "good",
+                        "currentPrice": 12.9,
+                        "suggestedPrice": 12.9,
+                        "estimatedSold": 38,
+                        "remaining": 0,
+                        "reason": "结合品质与模拟行情报价，保留合理收益。"
+                      },
+                      {
+                        "batchId": "TM-1206",
+                        "productId": "tomato",
+                        "name": "小番茄",
+                        "spec": "500g / 盒",
+                        "ageDays": 0,
+                        "daysLeft": 5,
+                        "quantity": 54,
+                        "quality": "fresh",
+                        "currentPrice": 12.9,
+                        "suggestedPrice": 12.9,
+                        "estimatedSold": 26,
+                        "remaining": 28,
+                        "reason": "结合品质与模拟行情报价，保留合理收益。"
+                      }
+                    ],
+                    "restock": [
+                      {
+                        "productId": "blueberry",
+                        "name": "蓝莓",
+                        "demandLow": 62,
+                        "demandBase": 69,
+                        "demandHigh": 76,
+                        "usableCarryover": 15,
+                        "incoming": 12,
+                        "confirmedOrders": 35,
+                        "suggestedQuantity": 45,
+                        "desiredQuantity": 45,
+                        "unitCost": 12.5,
+                        "amount": 562.5,
+                        "sampleDays": 41,
+                        "reason": "先满足新鲜批次订单，再结合散客需求、余货和在途货补货。"
+                      },
+                      {
+                        "productId": "cherry",
+                        "name": "车厘子",
+                        "demandLow": 17,
+                        "demandBase": 22,
+                        "demandHigh": 26,
+                        "usableCarryover": 11,
+                        "incoming": 0,
+                        "confirmedOrders": 0,
+                        "suggestedQuantity": 13,
+                        "desiredQuantity": 13,
+                        "unitCost": 32,
+                        "amount": 416,
+                        "sampleDays": 42,
+                        "reason": "扣除明日适销余货和已确定到货后补足需求。"
+                      },
+                      {
+                        "productId": "tomato",
+                        "name": "小番茄",
+                        "demandLow": 36,
+                        "demandBase": 45,
+                        "demandHigh": 53,
+                        "usableCarryover": 28,
+                        "incoming": 20,
+                        "confirmedOrders": 0,
+                        "suggestedQuantity": 1,
+                        "desiredQuantity": 1,
+                        "unitCost": 7.5,
+                        "amount": 7.5,
+                        "sampleDays": 42,
+                        "reason": "扣除明日适销余货和已确定到货后补足需求。"
+                      }
+                    ],
+                    "budget": 2000,
+                    "purchaseAmount": 986,
+                    "estimatedTodayRevenue": 3168.12,
+                    "estimatedTodayGrossProfit": 1071.22,
+                    "expiryRemaining": 3,
+                    "warnings": [
+                      "需求区间与折价弹性来自模拟规则，不代表真实预测准确率。"
+                    ],
+                    "recommendation": "新增团购要求新鲜蓝莓，补货同时检查数量与品质；今日旧批继续优先处理。"
+                  },
+                  {
+                    "id": "2026-12-06-new-order-balanced-200000",
+                    "scenario": "new-order",
+                    "strategy": "balanced",
+                    "date": "2026-12-06",
+                    "nextDate": "2026-12-07",
+                    "pricing": [
+                      {
+                        "batchId": "BL-1203",
+                        "productId": "blueberry",
+                        "name": "蓝莓",
+                        "spec": "125g / 盒",
+                        "ageDays": 3,
+                        "daysLeft": 0,
+                        "quantity": 26,
+                        "quality": "last-day",
+                        "currentPrice": 19.9,
+                        "suggestedPrice": 12.94,
+                        "estimatedSold": 26,
+                        "remaining": 0,
+                        "reason": "今天是最后可售日，优先处理；余货不能抵扣明日需求。"
+                      },
+                      {
+                        "batchId": "BL-1206",
+                        "productId": "blueberry",
+                        "name": "蓝莓",
+                        "spec": "125g / 盒",
+                        "ageDays": 0,
+                        "daysLeft": 4,
+                        "quantity": 44,
+                        "quality": "fresh",
+                        "currentPrice": 19.9,
+                        "suggestedPrice": 19.9,
+                        "estimatedSold": 29,
+                        "remaining": 15,
+                        "reason": "结合品质与模拟行情报价，保留合理收益。"
+                      },
+                      {
+                        "batchId": "CH-1204",
+                        "productId": "cherry",
+                        "name": "车厘子",
+                        "spec": "500g / 盒",
+                        "ageDays": 2,
+                        "daysLeft": 1,
+                        "quantity": 18,
+                        "quality": "aging",
+                        "currentPrice": 49.9,
+                        "suggestedPrice": 40.92,
+                        "estimatedSold": 18,
+                        "remaining": 0,
+                        "reason": "货龄较长，适度让价；优先于新批销售。"
+                      },
+                      {
+                        "batchId": "CH-1206",
+                        "productId": "cherry",
+                        "name": "车厘子",
+                        "spec": "500g / 盒",
+                        "ageDays": 0,
+                        "daysLeft": 6,
+                        "quantity": 22,
+                        "quality": "fresh",
+                        "currentPrice": 49.9,
+                        "suggestedPrice": 49.9,
+                        "estimatedSold": 12,
+                        "remaining": 10,
+                        "reason": "结合品质与模拟行情报价，保留合理收益。"
+                      },
+                      {
+                        "batchId": "TM-1204",
+                        "productId": "tomato",
+                        "name": "小番茄",
+                        "spec": "500g / 盒",
+                        "ageDays": 2,
+                        "daysLeft": 1,
+                        "quantity": 38,
+                        "quality": "good",
+                        "currentPrice": 12.9,
+                        "suggestedPrice": 12.26,
+                        "estimatedSold": 38,
+                        "remaining": 0,
+                        "reason": "结合品质与模拟行情报价，保留合理收益。"
+                      },
+                      {
+                        "batchId": "TM-1206",
+                        "productId": "tomato",
+                        "name": "小番茄",
+                        "spec": "500g / 盒",
+                        "ageDays": 0,
+                        "daysLeft": 5,
+                        "quantity": 54,
+                        "quality": "fresh",
+                        "currentPrice": 12.9,
+                        "suggestedPrice": 12.9,
+                        "estimatedSold": 27,
+                        "remaining": 27,
+                        "reason": "结合品质与模拟行情报价，保留合理收益。"
+                      }
+                    ],
+                    "restock": [
+                      {
+                        "productId": "blueberry",
+                        "name": "蓝莓",
+                        "demandLow": 62,
+                        "demandBase": 69,
+                        "demandHigh": 76,
+                        "usableCarryover": 15,
+                        "incoming": 12,
+                        "confirmedOrders": 35,
+                        "suggestedQuantity": 45,
+                        "desiredQuantity": 45,
+                        "unitCost": 12.5,
+                        "amount": 562.5,
+                        "sampleDays": 41,
+                        "reason": "先满足新鲜批次订单，再结合散客需求、余货和在途货补货。"
+                      },
+                      {
+                        "productId": "cherry",
+                        "name": "车厘子",
+                        "demandLow": 17,
+                        "demandBase": 22,
+                        "demandHigh": 26,
+                        "usableCarryover": 10,
+                        "incoming": 0,
+                        "confirmedOrders": 0,
+                        "suggestedQuantity": 14,
+                        "desiredQuantity": 14,
+                        "unitCost": 32,
+                        "amount": 448,
+                        "sampleDays": 42,
+                        "reason": "扣除明日适销余货和已确定到货后补足需求。"
+                      },
+                      {
+                        "productId": "tomato",
+                        "name": "小番茄",
+                        "demandLow": 36,
+                        "demandBase": 45,
+                        "demandHigh": 53,
+                        "usableCarryover": 27,
+                        "incoming": 20,
+                        "confirmedOrders": 0,
+                        "suggestedQuantity": 2,
+                        "desiredQuantity": 2,
+                        "unitCost": 7.5,
+                        "amount": 15,
+                        "sampleDays": 42,
+                        "reason": "扣除明日适销余货和已确定到货后补足需求。"
+                      }
+                    ],
+                    "budget": 2000,
+                    "purchaseAmount": 1025.5,
+                    "estimatedTodayRevenue": 3063.08,
+                    "estimatedTodayGrossProfit": 885.68,
+                    "expiryRemaining": 0,
+                    "warnings": [
+                      "需求区间与折价弹性来自模拟规则，不代表真实预测准确率。"
+                    ],
+                    "recommendation": "新增团购要求新鲜蓝莓，补货同时检查数量与品质；今日旧批继续优先处理。"
+                  },
+                  {
+                    "id": "2026-12-06-new-order-clearance-200000",
+                    "scenario": "new-order",
+                    "strategy": "clearance",
+                    "date": "2026-12-06",
+                    "nextDate": "2026-12-07",
+                    "pricing": [
+                      {
+                        "batchId": "BL-1203",
+                        "productId": "blueberry",
+                        "name": "蓝莓",
+                        "spec": "125g / 盒",
+                        "ageDays": 3,
+                        "daysLeft": 0,
+                        "quantity": 26,
+                        "quality": "last-day",
+                        "currentPrice": 19.9,
+                        "suggestedPrice": 11.54,
+                        "estimatedSold": 26,
+                        "remaining": 0,
+                        "reason": "今天是最后可售日，优先处理；余货不能抵扣明日需求。"
+                      },
+                      {
+                        "batchId": "BL-1206",
+                        "productId": "blueberry",
+                        "name": "蓝莓",
+                        "spec": "125g / 盒",
+                        "ageDays": 0,
+                        "daysLeft": 4,
+                        "quantity": 44,
+                        "quality": "fresh",
+                        "currentPrice": 19.9,
+                        "suggestedPrice": 18.91,
+                        "estimatedSold": 32,
+                        "remaining": 12,
+                        "reason": "结合品质与模拟行情报价，保留合理收益。"
+                      },
+                      {
+                        "batchId": "CH-1204",
+                        "productId": "cherry",
+                        "name": "车厘子",
+                        "spec": "500g / 盒",
+                        "ageDays": 2,
+                        "daysLeft": 1,
+                        "quantity": 18,
+                        "quality": "aging",
+                        "currentPrice": 49.9,
+                        "suggestedPrice": 35.93,
+                        "estimatedSold": 18,
+                        "remaining": 0,
+                        "reason": "货龄较长，适度让价；优先于新批销售。"
+                      },
+                      {
+                        "batchId": "CH-1206",
+                        "productId": "cherry",
+                        "name": "车厘子",
+                        "spec": "500g / 盒",
+                        "ageDays": 0,
+                        "daysLeft": 6,
+                        "quantity": 22,
+                        "quality": "fresh",
+                        "currentPrice": 49.9,
+                        "suggestedPrice": 47.41,
+                        "estimatedSold": 13,
+                        "remaining": 9,
+                        "reason": "结合品质与模拟行情报价，保留合理收益。"
+                      },
+                      {
+                        "batchId": "TM-1204",
+                        "productId": "tomato",
+                        "name": "小番茄",
+                        "spec": "500g / 盒",
+                        "ageDays": 2,
+                        "daysLeft": 1,
+                        "quantity": 38,
+                        "quality": "good",
+                        "currentPrice": 12.9,
+                        "suggestedPrice": 11.35,
+                        "estimatedSold": 38,
+                        "remaining": 0,
+                        "reason": "结合品质与模拟行情报价，保留合理收益。"
+                      },
+                      {
+                        "batchId": "TM-1206",
+                        "productId": "tomato",
+                        "name": "小番茄",
+                        "spec": "500g / 盒",
+                        "ageDays": 0,
+                        "daysLeft": 5,
+                        "quantity": 54,
+                        "quality": "fresh",
+                        "currentPrice": 12.9,
+                        "suggestedPrice": 12.26,
+                        "estimatedSold": 31,
+                        "remaining": 23,
+                        "reason": "结合品质与模拟行情报价，保留合理收益。"
+                      }
+                    ],
+                    "restock": [
+                      {
+                        "productId": "blueberry",
+                        "name": "蓝莓",
+                        "demandLow": 62,
+                        "demandBase": 69,
+                        "demandHigh": 76,
+                        "usableCarryover": 12,
+                        "incoming": 12,
+                        "confirmedOrders": 35,
+                        "suggestedQuantity": 45,
+                        "desiredQuantity": 45,
+                        "unitCost": 12.5,
+                        "amount": 562.5,
+                        "sampleDays": 41,
+                        "reason": "先满足新鲜批次订单，再结合散客需求、余货和在途货补货。"
+                      },
+                      {
+                        "productId": "cherry",
+                        "name": "车厘子",
+                        "demandLow": 17,
+                        "demandBase": 22,
+                        "demandHigh": 26,
+                        "usableCarryover": 9,
+                        "incoming": 0,
+                        "confirmedOrders": 0,
+                        "suggestedQuantity": 13,
+                        "desiredQuantity": 13,
+                        "unitCost": 32,
+                        "amount": 416,
+                        "sampleDays": 42,
+                        "reason": "扣除明日适销余货和已确定到货后补足需求。"
+                      },
+                      {
+                        "productId": "tomato",
+                        "name": "小番茄",
+                        "demandLow": 36,
+                        "demandBase": 45,
+                        "demandHigh": 53,
+                        "usableCarryover": 23,
+                        "incoming": 20,
+                        "confirmedOrders": 0,
+                        "suggestedQuantity": 2,
+                        "desiredQuantity": 2,
+                        "unitCost": 7.5,
+                        "amount": 15,
+                        "sampleDays": 42,
+                        "reason": "扣除明日适销余货和已确定到货后补足需求。"
+                      }
+                    ],
+                    "budget": 2000,
+                    "purchaseAmount": 993.5,
+                    "estimatedTodayRevenue": 2979.59,
+                    "estimatedTodayGrossProfit": 702.69,
+                    "expiryRemaining": 0,
+                    "warnings": [
+                      "需求区间与折价弹性来自模拟规则，不代表真实预测准确率。"
+                    ],
+                    "recommendation": "新增团购要求新鲜蓝莓，补货同时检查数量与品质；今日旧批继续优先处理。"
+                  }
+                ]
+              },
+              "warnings": [
+                "模拟数据与模拟规则"
+              ]
+            },
+            "durationMs": 1,
+            "ok": true
+          }
+        ],
+        "model": "deepseek-flash",
+        "status": "ok",
+        "plan": {
+          "id": "2026-12-06-new-order-balanced-200000",
+          "scenario": "new-order",
+          "strategy": "balanced",
+          "date": "2026-12-06",
+          "nextDate": "2026-12-07",
+          "pricing": [
+            {
+              "batchId": "BL-1203",
+              "productId": "blueberry",
+              "name": "蓝莓",
+              "spec": "125g / 盒",
+              "ageDays": 3,
+              "daysLeft": 0,
+              "quantity": 26,
+              "quality": "last-day",
+              "currentPrice": 19.9,
+              "suggestedPrice": 12.94,
+              "estimatedSold": 26,
+              "remaining": 0,
+              "reason": "今天是最后可售日，优先处理；余货不能抵扣明日需求。"
+            },
+            {
+              "batchId": "BL-1206",
+              "productId": "blueberry",
+              "name": "蓝莓",
+              "spec": "125g / 盒",
+              "ageDays": 0,
+              "daysLeft": 4,
+              "quantity": 44,
+              "quality": "fresh",
+              "currentPrice": 19.9,
+              "suggestedPrice": 19.9,
+              "estimatedSold": 29,
+              "remaining": 15,
+              "reason": "结合品质与模拟行情报价，保留合理收益。"
+            },
+            {
+              "batchId": "CH-1204",
+              "productId": "cherry",
+              "name": "车厘子",
+              "spec": "500g / 盒",
+              "ageDays": 2,
+              "daysLeft": 1,
+              "quantity": 18,
+              "quality": "aging",
+              "currentPrice": 49.9,
+              "suggestedPrice": 40.92,
+              "estimatedSold": 18,
+              "remaining": 0,
+              "reason": "货龄较长，适度让价；优先于新批销售。"
+            },
+            {
+              "batchId": "CH-1206",
+              "productId": "cherry",
+              "name": "车厘子",
+              "spec": "500g / 盒",
+              "ageDays": 0,
+              "daysLeft": 6,
+              "quantity": 22,
+              "quality": "fresh",
+              "currentPrice": 49.9,
+              "suggestedPrice": 49.9,
+              "estimatedSold": 12,
+              "remaining": 10,
+              "reason": "结合品质与模拟行情报价，保留合理收益。"
+            },
+            {
+              "batchId": "TM-1204",
+              "productId": "tomato",
+              "name": "小番茄",
+              "spec": "500g / 盒",
+              "ageDays": 2,
+              "daysLeft": 1,
+              "quantity": 38,
+              "quality": "good",
+              "currentPrice": 12.9,
+              "suggestedPrice": 12.26,
+              "estimatedSold": 38,
+              "remaining": 0,
+              "reason": "结合品质与模拟行情报价，保留合理收益。"
+            },
+            {
+              "batchId": "TM-1206",
+              "productId": "tomato",
+              "name": "小番茄",
+              "spec": "500g / 盒",
+              "ageDays": 0,
+              "daysLeft": 5,
+              "quantity": 54,
+              "quality": "fresh",
+              "currentPrice": 12.9,
+              "suggestedPrice": 12.9,
+              "estimatedSold": 27,
+              "remaining": 27,
+              "reason": "结合品质与模拟行情报价，保留合理收益。"
+            }
+          ],
+          "restock": [
+            {
+              "productId": "blueberry",
+              "name": "蓝莓",
+              "demandLow": 62,
+              "demandBase": 69,
+              "demandHigh": 76,
+              "usableCarryover": 15,
+              "incoming": 12,
+              "confirmedOrders": 35,
+              "suggestedQuantity": 45,
+              "desiredQuantity": 45,
+              "unitCost": 12.5,
+              "amount": 562.5,
+              "sampleDays": 41,
+              "reason": "先满足新鲜批次订单，再结合散客需求、余货和在途货补货。"
+            },
+            {
+              "productId": "cherry",
+              "name": "车厘子",
+              "demandLow": 17,
+              "demandBase": 22,
+              "demandHigh": 26,
+              "usableCarryover": 10,
+              "incoming": 0,
+              "confirmedOrders": 0,
+              "suggestedQuantity": 14,
+              "desiredQuantity": 14,
+              "unitCost": 32,
+              "amount": 448,
+              "sampleDays": 42,
+              "reason": "扣除明日适销余货和已确定到货后补足需求。"
+            },
+            {
+              "productId": "tomato",
+              "name": "小番茄",
+              "demandLow": 36,
+              "demandBase": 45,
+              "demandHigh": 53,
+              "usableCarryover": 27,
+              "incoming": 20,
+              "confirmedOrders": 0,
+              "suggestedQuantity": 2,
+              "desiredQuantity": 2,
+              "unitCost": 7.5,
+              "amount": 15,
+              "sampleDays": 42,
+              "reason": "扣除明日适销余货和已确定到货后补足需求。"
+            }
+          ],
+          "budget": 2000,
+          "purchaseAmount": 1025.5,
+          "estimatedTodayRevenue": 3063.08,
+          "estimatedTodayGrossProfit": 885.68,
+          "expiryRemaining": 0,
+          "warnings": [
+            "需求区间与折价弹性来自模拟规则，不代表真实预测准确率。"
+          ],
+          "recommendation": "新增团购要求新鲜蓝莓，补货同时检查数量与品质；今日旧批继续优先处理。"
+        }
+      }
+    },
+    {
+      "name": "持久化采用与实际动作回填",
+      "passed": true,
+      "data": {
+        "id": "55a7e230-0681-4efd-888e-f939316fe835",
+        "sessionId": "9bc9d519-ca65-450e-a50f-69cbea121919"
+      }
+    }
+  ]
+}

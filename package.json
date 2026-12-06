@@ -4,8 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite --host 127.0.0.1",
-    "build": "tsc --noEmit && vite build",
+    "dev": "node --env-file-if-exists=.env.local --import tsx scripts/dev-server.ts",
+    "build": "tsc --noEmit && vite build && tsx scripts/cloud-verify.ts",
     "preview": "vite preview --host 127.0.0.1",
     "seed": "tsx scripts/seed.ts",
     "test": "tsx --test tests/*.test.ts"

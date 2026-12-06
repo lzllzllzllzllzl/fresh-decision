@@ -1,5 +1,5 @@
 import { offsetDate } from './demo';
-import type { DailyPlan, Product, Snapshot, Strategy } from './types';
+import type { DailyPlan, DemandLevel, Product, Snapshot, Strategy } from './types';
 
 const money = (value: number) => Math.round(value * 100) / 100;
 const total = (values: number[]) => values.reduce((sum, value) => sum + value, 0);
@@ -34,10 +34,11 @@ function batchPrice(product: Product, quality: string, strategy: Strategy) {
     aging: { steady: 0.94, balanced: 0.82, clearance: 0.72 },
     'last-day': { steady: 0.8, balanced: 0.65, clearance: 0.58 },
   };
-  return money(product.referencePrice * (factors[quality]?.[strategy] ?? 1));
+  const percent = Math.round((factors[quality]?.[strategy] ?? 1) * 100);
+  return Math.round(Math.round(product.referencePrice * 100) * percent / 100) / 100;
 }
 
-export function computePlan(snapshot: Snapshot, strategy: Strategy = 'balanced', requestedBudget = snapshot.store.budget): DailyPlan {
+export function computePlan(snapshot: Snapshot, strategy: Strategy = 'balanced', requestedBudget = snapshot.store.budget, demandLevel: DemandLevel = 'base'): DailyPlan {
   const budget = Number.isFinite(requestedBudget) ? Math.max(0, requestedBudget) : snapshot.store.budget;
   const date = snapshot.store.date;
   const nextDate = offsetDate(date, 1);
@@ -86,7 +87,7 @@ export function computePlan(snapshot: Snapshot, strategy: Strategy = 'balanced',
     const freshCarryover = total(carryoverRows.filter(row => row.quality === 'fresh').map(row => row.remaining));
     const incoming = total(snapshot.incoming.filter(item => item.productId === product.id && item.date === nextDate).map(item => item.quantity));
     const buffer = today.insufficient ? 0 : Math.round(tomorrow.walkinBase * (strategy === 'clearance' ? 0 : 0.08));
-    const genericShortage = tomorrow.base + buffer - usableCarryover - incoming;
+    const genericShortage = tomorrow[demandLevel] + buffer - usableCarryover - incoming;
     const freshShortage = tomorrow.freshOrders - freshCarryover - incoming;
     const desired = Math.max(0, Math.ceil(genericShortage), Math.ceil(freshShortage));
     restock.push({
@@ -96,7 +97,7 @@ export function computePlan(snapshot: Snapshot, strategy: Strategy = 'balanced',
       suggestedQuantity: desired, desiredQuantity: desired,
       unitCost: product.purchasePrice, amount: money(desired * product.purchasePrice),
       sampleDays: tomorrow.sampleDays,
-      reason: desired === 0 ? '适销余货和已确定到货足以覆盖基准需求，暂不新增采购。'
+      reason: desired === 0 ? '适销余货和已确定到货足以覆盖所选需求情景，暂不新增采购。'
         : tomorrow.freshOrders > 0 ? '先满足新鲜批次订单，再结合散客需求、余货和在途货补货。'
         : '扣除明日适销余货和已确定到货后补足需求。',
     });
@@ -120,8 +121,8 @@ export function computePlan(snapshot: Snapshot, strategy: Strategy = 'balanced',
   }
   const costByBatch = new Map(snapshot.batches.map(batch => [batch.id, batch.cost]));
   return {
-    id: `${date}-${snapshot.scenario}-${strategy}-${Math.round(budget * 100)}`,
-    scenario: snapshot.scenario, strategy, date, nextDate, pricing, restock, budget,
+    id: `${date}-${snapshot.scenario}-${strategy}-${demandLevel}-${Math.round(budget * 100)}`,
+    scenario: snapshot.scenario, strategy, demandLevel, date, nextDate, pricing, restock, budget,
     purchaseAmount: money(total(restock.map(row => row.amount))),
     estimatedTodayRevenue: money(total(pricing.map(row => row.suggestedPrice * row.estimatedSold))),
     estimatedTodayGrossProfit: money(total(pricing.map(row => (row.suggestedPrice - (costByBatch.get(row.batchId) ?? 0)) * row.estimatedSold))),

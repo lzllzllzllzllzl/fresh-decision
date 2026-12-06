@@ -4,7 +4,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import type { ChatResult, DailyPlan, Snapshot, ActionRecord } from '../src/lib/types';
 
 const url = process.argv[2];
-if(!url?.startsWith('https://'))throw new Error('请提供 https 线上地址');
+if(!url?.startsWith('https://') && !/^http:\/\/127\.0\.0\.1:\d+$/.test(url??''))throw new Error('请提供 https 线上地址或本地验证地址');
 const sessionId = randomUUID();
 const context = { sessionId, scenario:'base', strategy:'balanced', budget:2000 };
 async function call<T>(path:string,data?:unknown,method='POST'):Promise<T>{
@@ -16,7 +16,10 @@ const result: {name:string;passed:boolean;data:unknown}[]=[];
 const base=await call<{snapshot:Snapshot;plans:DailyPlan[]}>('/api/snapshot');
 assert.equal(base.snapshot.source,'neon');assert.equal(base.snapshot.sales.length,126);
 const p=base.plans.find(p=>p.strategy==='balanced')!;
-assert.ok(p.pricing.filter(p=>p.daysLeft===0).every(p=>!p.reason.includes('抵扣')));
+for (const row of p.restock) {
+  const carry = p.pricing.filter(item=>item.productId===row.productId && item.daysLeft>=1).reduce((sum,item)=>sum+item.remaining,0);
+  assert.equal(row.usableCarryover,carry);
+}
 result.push({name:'T5 跨天库存口径',passed:true,data:{source:base.snapshot.source,batches:base.snapshot.batches.length,expiryRows:p.pricing.filter(p=>p.daysLeft===0),restock:p.restock}});
 for(const c of [
   {name:'T1 诉求模糊',scenario:'base',text:'最近不太好，你帮我看看。'},
@@ -38,5 +41,6 @@ const feedback=await call<{records:ActionRecord[]}>('/api/actions',{id:action.id
 assert.equal(feedback.records.find(r=>r.id===action.id)?.actuals?.waste,5);
 result.push({name:'持久化采用与实际动作回填',passed:true,data:{id:action.id,sessionId}});
 await mkdir('docs/verification',{recursive:true});
-await writeFile('docs/verification/live-results.json',JSON.stringify({url,checkedAt:new Date().toISOString(),results:result},null,2));
-console.log('全部线上验证通过；记录已保存 docs/verification/live-results.json');
+const output=url.startsWith('https://')?'docs/verification/live-results.json':'docs/verification/local-service-results.json';
+await writeFile(output,JSON.stringify({url,checkedAt:new Date().toISOString(),results:result},null,2));
+console.log(`全部服务验证通过；记录已保存 ${output}`);
