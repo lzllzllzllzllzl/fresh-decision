@@ -1,9 +1,10 @@
 import type { ServerResponse } from 'node:http';
-import { scenarioSchema, respond, errorResponse, type ApiRequest } from '../src/server/http.js';
+import { scenarioSchema, respond, errorResponse, preflight, type ApiRequest } from '../src/server/http.js';
 import { snapshotWithFallback } from '../src/server/db.js';
 import { computePlan } from '../src/lib/planner.js';
 
 export default async function handler(req: ApiRequest, res: ServerResponse) {
+  if (preflight(req,res)) return;
   if (req.method !== 'GET') return respond(res,405,{error:'仅支持 GET'});
   try {
     const url = new URL(req.url ?? '/', 'https://local.test');

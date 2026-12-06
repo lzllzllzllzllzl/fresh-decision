@@ -16,6 +16,16 @@ const result: {name:string;passed:boolean;data:unknown}[]=[];
 const base=await call<{snapshot:Snapshot;plans:DailyPlan[]}>('/api/snapshot');
 assert.equal(base.snapshot.source,'neon');assert.equal(base.snapshot.sales.length,126);
 const p=base.plans.find(p=>p.strategy==='balanced')!;
+const summary=await call<ChatResult & {plan?:DailyPlan;dashboard?:{headline:string;reason:string;watch:string}}>('/api/chat',{
+  ...context,summary:true,messages:[{role:'user',content:'根据今天的数据，生成经营看板摘要；说明今日批次定价与次日补货如何联动。'}],
+});
+assert.equal(summary.status,'ok');
+assert.equal(summary.model,'deepseek-flash');
+assert.ok(summary.traces.some(t=>t.name==='compare_daily_plans'&&t.ok));
+assert.ok(summary.dashboard?.headline && summary.dashboard.reason && summary.dashboard.watch,'每日摘要应返回三个可显示字段');
+assert.equal(summary.plan?.estimatedTodayRevenue,p.estimatedTodayRevenue);
+assert.equal(summary.plan?.purchaseAmount,p.purchaseAmount);
+result.push({name:'DeepSeek 每日看板摘要',passed:true,data:summary});
 for (const row of p.restock) {
   const carry = p.pricing.filter(item=>item.productId===row.productId && item.daysLeft>=1).reduce((sum,item)=>sum+item.remaining,0);
   assert.equal(row.usableCarryover,carry);

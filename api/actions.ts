@@ -1,7 +1,7 @@
 import type { ServerResponse } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { body, contextSchema, sessionSchema, respond, errorResponse, type ApiRequest } from '../src/server/http.js';
+import { body, contextSchema, sessionSchema, respond, errorResponse, preflight, type ApiRequest } from '../src/server/http.js';
 import { database, executionHistory, readSnapshot } from '../src/server/db.js';
 import { computePlan } from '../src/lib/planner.js';
 
@@ -10,6 +10,7 @@ const actualSchema = z.object({
   actuals: z.object({ revenue: z.number().min(0).max(1000000), waste: z.number().int().min(0).max(10000), note: z.string().min(1).max(1000) }),
 });
 export default async function handler(req: ApiRequest, res: ServerResponse) {
+  if (preflight(req,res)) return;
   try {
     if (req.method === 'GET') {
       const sessionId = sessionSchema.parse(new URL(req.url ?? '/', 'https://local.test').searchParams.get('sessionId'));
