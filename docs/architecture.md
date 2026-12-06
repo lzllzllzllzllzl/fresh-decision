@@ -5,7 +5,7 @@
 - React + TypeScript + Vite：前端工作台与对话。
 - ECharts：批次售价时间线、历史销量、需求区间。
 - Vercel Functions：库存、方案、对话、执行记录 API。
-- Neon PostgreSQL：持久化模拟数据和执行记录。
+- Neon PostgreSQL：持久化店铺数据、销售录入与执行记录。
 - DeepSeek OpenAI 兼容接口：服务端 tool calling 与结构化经营解释。实际模型标识 `deepseek-flash`。
 - GitHub：源码、文档、构建脚本；连接 Vercel 后推送触发部署。
 
@@ -26,8 +26,8 @@ flowchart LR
 
 | 表 | 核心字段 | 用途 |
 |---|---|---|
-| stores | id、name、timezone、simulation_date、budget | 店铺与固定模拟时钟 |
-| products | id、name、spec、unit、reference_price、purchase_price、elasticity | 单规格商品与模拟需求参数 |
+| stores | id、name、timezone、simulation_date、budget | 店铺与营业日时钟 |
+| products | id、name、spec、unit、reference_price、purchase_price、elasticity | 单规格商品与需求弹性参数 |
 | batches | id、product_id、arrived_on、sell_by、quantity、cost、quality | 按批次库存 |
 | daily_sales | product_id、sale_date、quantity、price、stockout | 历史销量；缺货天不当完整需求 |
 | market_prices | product_id、price_date、reference_price | 参考行情；不是保证成交价 |
@@ -54,7 +54,7 @@ flowchart LR
 ## 4. 联合决策
 
 1. 根据批次品质、货龄和参考行情生成有限候选价，注明这是演示规则。
-2. 用历史可比天得到品类总需求区间；模拟价格弹性仅用于方案敏感性比较。
+2. 用历史可比天得到品类总需求区间；价格弹性仅用于方案敏感性比较。
 3. 每个品类的总需求只分配一次，在符合品质要求的批次间优先安排可售期限较近的货。
 4. 逐批计算今日销售、日终余货、次日仍适销余货；当天到期余货不能抵扣明日需求。
 5. 新增采购量以“次日需求 + 有限缓冲 - 适销余货 - 已确定到货”为起点，最低为零，并按预算和仓储调整；首版未引入起订量。
@@ -74,7 +74,7 @@ flowchart LR
 
 ## 6. 情景与持久化
 
-基础数据写入 Neon。演示情景采用服务端覆盖层，不修改全局基础库存，保证多人打开不会互相改变批次。
+基础数据写入 Neon。经营情景采用服务端覆盖层，不修改全局基础库存，保证多人打开不会互相改变批次。
 
 情景包括正常经营、行情下调、新增订单、数据不足、工具失败。每次切换从基础快照重新计算，避免多次叠加。
 
@@ -96,4 +96,4 @@ GitHub 默认创建独立私有仓库，连接 Vercel。Vercel 前端构建 `npm
 
 单张售货单属于部分销售记录，全天汇总属于当天收入总额。当天有汇总时采用最新汇总，不再累加售货单。没有商品明细不拆出销量；斤、公斤等原单位不能直接当盒，规格不明时暂不关联店内商品。
 
-实际录入与既有模拟 `daily_sales` 分开保存。首页显示实际录入金额，模型通过 `get_uploaded_sales` 读取后对照模拟方案；不凭一张小票扣减上午批次库存，也不自动将总收入换算成单品需求。每个演示会话的录入记录相互隔离。
+实际录入与既有 `daily_sales` 分开保存。首页显示实际录入金额，模型通过 `get_uploaded_sales` 读取后对照系统建议；不凭一张小票扣减上午批次库存，也不自动将总收入换算成单品需求。每个会话的录入记录相互隔离。

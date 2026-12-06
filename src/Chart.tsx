@@ -41,5 +41,5 @@ export default function PriceChart({ snapshot, plan, productId }: { snapshot: Sn
     observer.observe(ref.current!);
     return () => { observer.disconnect(); chart.dispose(); };
   },[snapshot,plan,productId]);
-  return <div className="price-chart" ref={ref} role="img" aria-label="批次建议价格示意曲线，今天以外为模拟货龄折价示意" />;
+  return <div className="price-chart" ref={ref} role="img" aria-label="批次建议价格趋势，今天以外按货龄推算" />;
 }

@@ -42,4 +42,10 @@ const result={
 const output=`docs/verification/${target.startsWith('https://')?'cloud-':''}receipt-results.json`;
 await writeFile(output,JSON.stringify(result,null,2)+'\n');
 console.log('真实售货单图片、文字汇总、Neon 保存防重与 AI 读取验证通过。');
-if(target.startsWith('https://'))console.log(`FRESH_SALES_RESULT:${JSON.stringify(result)}`);
+if(target.startsWith('https://')) {
+  console.log(`FRESH_SALES_META:${JSON.stringify({url:result.url,checkedAt:result.checkedAt,sessionId,tests:result.tests})}`);
+  console.log(`FRESH_SALES_EXTRACT:${JSON.stringify(extracted)}`);
+  console.log(`FRESH_SALES_TEXT:${JSON.stringify(text)}`);
+  console.log(`FRESH_SALES_RECORDS:${JSON.stringify(reread.records)}`);
+  console.log(`FRESH_SALES_CHAT:${JSON.stringify(result.chat)}`);
+}

@@ -18,7 +18,7 @@ export async function readSnapshot(scenario: Scenario): Promise<Snapshot> {
     sql.query('SELECT * FROM confirmed_orders ORDER BY id'),
     sql.query('SELECT DISTINCT ON (product_id) product_id,reference_price FROM market_prices WHERE price_date <= (SELECT simulation_date FROM stores WHERE id=$1) ORDER BY product_id,price_date DESC', ['demo-fruit-shop']),
   ]);
-  if (!stores[0] || products.length !== 3 || batches.length === 0) throw new Error('模拟数据尚未初始化');
+  if (!stores[0] || products.length !== 3 || batches.length === 0) throw new Error('店铺数据尚未初始化');
   const s = stores[0];
   return applyScenario({
     store: { id: s.id, name: s.name, date: s.simulation_date, timezone: s.timezone, budget: Number(s.budget), capacity: s.capacity },

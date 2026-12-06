@@ -42,7 +42,7 @@ export function computePlan(snapshot: Snapshot, strategy: Strategy = 'balanced',
   const budget = Number.isFinite(requestedBudget) ? Math.max(0, requestedBudget) : snapshot.store.budget;
   const date = snapshot.store.date;
   const nextDate = offsetDate(date, 1);
-  const warnings = new Set<string>(['需求区间与折价弹性来自模拟规则，不代表真实预测准确率。']);
+  const warnings = new Set<string>(['需求区间与折价弹性来自估算规则，不代表真实预测准确率。']);
   const pricing: DailyPlan['pricing'] = [];
   const restock: DailyPlan['restock'] = [];
 
@@ -75,10 +75,10 @@ export function computePlan(snapshot: Snapshot, strategy: Strategy = 'balanced',
         quantity: Math.max(0, batch.quantity), quality: batch.quality,
         currentPrice: money(product.referencePrice), suggestedPrice: price,
         estimatedSold: sold, remaining: Math.max(0, batch.quantity - sold),
-        reason: daysLeft < 0 ? '已超出模拟可售截止日，停止销售。'
+        reason: daysLeft < 0 ? '已超出可售截止日，停止销售。'
           : daysLeft === 0 ? '今天是最后可售日，优先处理；余货不能抵扣明日需求。'
           : batch.quality === 'aging' ? '货龄较长，适度让价；优先于新批销售。'
-          : '结合品质与模拟行情报价，保留合理收益。',
+          : '结合品质与市场行情报价，保留合理收益。',
       });
     }
 

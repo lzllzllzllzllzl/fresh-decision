@@ -11,11 +11,11 @@ GitHub 私有仓库：https://github.com/lzllzllzllzllzl/fresh-decision
 - 一个水果零售店，盒装蓝莓、盒装车厘子、小番茄三个规格。
 - 按批次管理货龄、数量、成本与可售时间。
 - 真实调用 DeepSeek Flash，API 标识由模型接口验证为 `deepseek-flash`。
-- Neon PostgreSQL 保存模拟库存、销售、行情、事件与执行记录。
+- Neon PostgreSQL 保存库存、销售、行情、事件与执行记录，页面实时读取，销售数据可上传更新。
 - GitHub 托管源码，Vercel 部署前端和服务端 API。
 - 水果图片概览展示规格、库存、近七日均售与补货，增加销售走势和实际收入入口。
 - DeepSeek Flash 直接识别售货单图片或销售文字，店主核对结构化结果后保存 Neon；支持直接录入全天销售额。
-- 模拟营业日固定为 2026-12-06，Asia/Shanghai；演示数据不是实际水果行情。
+- 营业日为 2026-12-06，Asia/Shanghai；历史销量与行情为数据库初始化数据，预测与弹性为估算规则。
 
 ## 文档
 
@@ -34,7 +34,7 @@ npm test
 
 `npm run dev` 启动完整本地前端与 API，地址为 `http://127.0.0.1:4173`。本地联调请在未跟踪的 `.env.local` 配置环境变量，或通过 `node --env-file=/path/to/private/runtime.env --import tsx scripts/dev-server.ts` 传入私有配置。云端 API 调用模型与数据库，浏览器不持有密钥。
 
-初始化模拟数据：
+初始化店铺数据：
 
 ```bash
 node --env-file=/path/to/private/runtime.env --import tsx scripts/seed.ts
@@ -50,7 +50,7 @@ node --env-file=/path/to/private/runtime.env --import tsx scripts/seed.ts
 4. 采用方案，在经营记录回填实际收入、报损、实际执行动作和外部因素。
 5. 助手读取执行记录复盘；只有明确要求用新条件重算时才更新卡片。
 6. 打开“销售录入”，上传 JPG/PNG/WebP 售货单或粘贴销售记录；核对日期、实收金额和明细后保存。
-7. 单张售货单与全天汇总分别记录，汇总优先，不重复累计；助手可以读取已确认记录，对照模拟预期并说明缺口。
+7. 单张售货单与全天汇总分别记录，汇总优先，不重复累计；助手可以读取已确认记录，对照系统建议并说明缺口。
 
 ```bash
 npm test
@@ -59,6 +59,6 @@ node --import tsx scripts/verify-live.ts http://127.0.0.1:4173
 node --import tsx scripts/verify-revision.ts http://127.0.0.1:4173
 ```
 
-计算与录入检查 10 项通过；真实 Neon、DeepSeek 的五条演示用例与采用/回填已通过。新增图片识别、文字汇总、数据库保存、防重与 AI 读取验证见 `docs/verification/receipt-results.json`。部署在 Vercel，生产与预览配置服务端数据库和模型环境变量。
+计算与录入检查 10 项通过；真实 Neon、DeepSeek 的五条验收用例与采用/回填已通过。新增图片识别、文字汇总、数据库保存、防重与 AI 读取验证见 `docs/verification/receipt-results.json`。部署在 Vercel，生产与预览配置服务端数据库和模型环境变量。
 
 可选构建变量 `VERIFY_DEPLOYMENT_URL` 用于在 Vercel 云端构建环境验证已就绪的生产部署。它不进入客户端，也不参与日常构建。
