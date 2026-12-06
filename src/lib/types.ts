@@ -82,6 +82,8 @@ export interface RestockRow {
   demandLow: number;
   demandBase: number;
   demandHigh: number;
+  selectedDemand: number;
+  safetyBuffer: number;
   usableCarryover: number;
   incoming: number;
   confirmedOrders: number;

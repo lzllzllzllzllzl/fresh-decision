@@ -93,6 +93,7 @@ export function computePlan(snapshot: Snapshot, strategy: Strategy = 'balanced',
     restock.push({
       productId: product.id, name: product.name,
       demandLow: tomorrow.low, demandBase: tomorrow.base, demandHigh: tomorrow.high,
+      selectedDemand: tomorrow[demandLevel], safetyBuffer: buffer,
       usableCarryover, incoming, confirmedOrders: tomorrow.confirmed,
       suggestedQuantity: desired, desiredQuantity: desired,
       unitCost: product.purchasePrice, amount: money(desired * product.purchasePrice),
