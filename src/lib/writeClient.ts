@@ -18,8 +18,10 @@ async function post<T>(path: string, data: unknown, token?: string): Promise<T> 
     headers: { 'Content-Type': 'application/json', ...(token ? { 'X-Store-Token': token } : {}) },
     body: JSON.stringify(data),
   });
-  const result = await res.json();
-  if (!res.ok) throw new Error(result.error || '写入失败');
+  const text = await res.text();
+  let result: { error?: string } | null = null;
+  try { result = text ? JSON.parse(text) : null; } catch { /* 平台纯文本错误页 */ }
+  if (!res.ok) throw new Error(result?.error || `写入服务暂时不可用（HTTP ${res.status}）`);
   return result as T;
 }
 

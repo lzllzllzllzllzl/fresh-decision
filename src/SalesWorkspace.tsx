@@ -11,9 +11,11 @@ const API_BASE=(import.meta.env.VITE_API_BASE||'').replace(/\/$/,'');
 const productNames:Record<string,string>={blueberry:'蓝莓',cherry:'车厘子',tomato:'小番茄'};
 async function request<T>(body:unknown):Promise<T>{
   const res=await fetch(`${API_BASE}/api/sales`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-  const data=await res.json();
-  if(!res.ok)throw new Error(data.error||'销售服务暂时不可用');
-  return data;
+  const text=await res.text();
+  let data:{error?:string}|null=null;
+  try{ data=text?JSON.parse(text):null; }catch{ /* 平台纯文本错误页 */ }
+  if(!res.ok)throw new Error(data?.error||`销售服务暂时不可用（HTTP ${res.status}）`);
+  return data as T;
 }
 async function prepareImage(file:File):Promise<string>{
   if(!['image/jpeg','image/png','image/webp'].includes(file.type))throw new Error('请上传 JPG、PNG 或 WebP 图片');

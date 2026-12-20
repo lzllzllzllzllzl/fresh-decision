@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { buildSalesRows } from './writeLogic';
+import { buildSalesRows } from './writeLogic.js';
 
 const amount=z.number().finite().min(0).max(10000000).nullable();
 const date=z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(v=>{

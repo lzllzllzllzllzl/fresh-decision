@@ -41,9 +41,11 @@ const scenarios: { id:Scenario; label:string; detail:string }[] = [
 ];
 async function api<T>(url:string, data?:unknown, method='POST'):Promise<T> {
   const res = await fetch(url, data === undefined ? {} : { method,headers:{'Content-Type':'application/json'},body:JSON.stringify(data) });
-  const result = await res.json();
-  if (!res.ok) throw new Error(result.error || '服务暂时不可用');
-  return result;
+  const text = await res.text();
+  let result: { error?: string } | null = null;
+  try { result = text ? JSON.parse(text) : null; } catch { /* 函数崩溃时平台可能返回纯文本，不能直接 JSON.parse */ }
+  if (!res.ok) throw new Error(result?.error || `服务暂时不可用（HTTP ${res.status}），请稍后重试。`);
+  return result as T;
 }
 function TraceList({ traces }: { traces:ToolTrace[] }) {
   return <div className="traces">{traces.map(t => <details key={t.id}><summary><span className={`trace-dot ${t.ok?'':'failed'}`} />{t.name}<span>{t.ok?'完成':'失败'} · {t.durationMs}ms</span><ChevronDown size={12}/></summary><div className="trace-data"><strong>参数</strong><pre>{JSON.stringify(t.arguments,null,2)}</pre><strong>结果</strong><pre>{JSON.stringify(t.result,null,2)}</pre></div></details>)}</div>;
