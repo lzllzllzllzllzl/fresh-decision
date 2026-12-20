@@ -2,6 +2,15 @@ import { offsetDate } from './demo.js';
 import type { DailyPlan, DemandLevel, Product, Snapshot, Strategy } from './types.js';
 
 const money = (value: number) => Math.round(value * 100) / 100;
+/** 快照指纹：批次、流水和订单变了，数据版本就变。用 FNV-1a，前端和测试都能复算。 */
+function dataVersionOf(snapshot: Snapshot): string {
+  const batches = snapshot.batches.map(batch => `${batch.id}:${batch.quantity}:${batch.quality}:${batch.sellBy}`).join(',');
+  const orders = snapshot.orders.map(order => `${order.productId}:${order.date}:${order.quantity}`).join(',');
+  const source = `${snapshot.store.date}|${batches}|${snapshot.sales.length}|${orders}`;
+  let hash = 2166136261;
+  for (let index = 0; index < source.length; index++) { hash ^= source.charCodeAt(index); hash = Math.imul(hash, 16777619); }
+  return `${snapshot.store.date}-b${snapshot.batches.length}-s${snapshot.sales.length}-o${snapshot.orders.length}-${(hash >>> 0).toString(36)}`;
+}
 const total = (values: number[]) => values.reduce((sum, value) => sum + value, 0);
 const difference = (date: string, from: string) =>
   Math.round((Date.parse(`${date}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86400000);
@@ -127,7 +136,7 @@ export function computePlan(snapshot: Snapshot, strategy: Strategy = 'balanced',
   const costByBatch = new Map(snapshot.batches.map(batch => [batch.id, batch.cost]));
   return {
     id: `${date}-${snapshot.scenario}-${strategy}-${demandLevel}-${Math.round(budget * 100)}-b${Math.round(bufferRate * 100)}`,
-    scenario: snapshot.scenario, strategy, demandLevel, bufferPct: bufferRate, date, nextDate, pricing, restock, budget,
+    scenario: snapshot.scenario, strategy, demandLevel, bufferPct: bufferRate, dataVersion: dataVersionOf(snapshot), date, nextDate, pricing, restock, budget,
     purchaseAmount: money(total(restock.map(row => row.amount))),
     estimatedTodayRevenue: money(total(pricing.map(row => row.suggestedPrice * row.estimatedSold))),
     estimatedTodayGrossProfit: money(total(pricing.map(row => (row.suggestedPrice - (costByBatch.get(row.batchId) ?? 0)) * row.estimatedSold))),

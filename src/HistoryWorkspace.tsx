@@ -1,6 +1,7 @@
 import { ArrowRight, BadgeCheck, BookOpen, CalendarDays, Check, ClipboardList, Clock, LoaderCircle, Plus, RefreshCw, Sparkles, Stamp, TrendingDown } from 'lucide-react';
 import type { ActionRecord, Scenario, Strategy } from './lib/types';
 import { recordsView, type LoadState } from './lib/recordScope';
+import { actualFields, pendingItems } from './lib/review';
 
 type Props = {
   records: ActionRecord[];
@@ -12,6 +13,8 @@ type Props = {
   scenarios: { id: Scenario; label: string; detail: string }[];
   money: (n: number) => string;
   onBackfill: (record: ActionRecord) => void;
+  /** 按已核实结果进入下一轮：先确认将采用哪些实际数据和情景。 */
+  onNextRound: (record: ActionRecord) => void;
   onRetry: () => void;
   onReview: () => void;
   onGoToday: () => void;
@@ -57,7 +60,7 @@ function signedMoney(value: number, money: (n: number) => string) {
   return `${value >= 0 ? '+' : '-'}¥${money(Math.abs(value))}`;
 }
 
-export default function HistoryWorkspace({ records, loadState, storeCount, strategyNames, scenarios, money, onBackfill, onRetry, onReview, onGoToday }: Props) {
+export default function HistoryWorkspace({ records, loadState, storeCount, strategyNames, scenarios, money, onBackfill, onNextRound, onRetry, onReview, onGoToday }: Props) {
   const sorted = [...records].sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt));
   const filled = sorted.filter(record => record.actuals);
   const actualTotal = filled.reduce((sum, record) => sum + (record.actuals?.revenue ?? 0), 0);
@@ -186,6 +189,7 @@ export default function HistoryWorkspace({ records, loadState, storeCount, strat
       {view.kind === 'list' && <div className="history-list">
         {sorted.map((record, index) => {
           const actual = record.actuals;
+          const fields = actualFields(record);
           const diff = actual?.revenue !== undefined ? actual.revenue - record.plan.estimatedTodayRevenue : null;
           const pct = diff !== null && record.plan.estimatedTodayRevenue ? (diff / record.plan.estimatedTodayRevenue) * 100 : null;
           const scenarioLabel = scenarios.find(item => item.id === record.scenario)?.label ?? record.plan.scenario;
@@ -211,10 +215,15 @@ export default function HistoryWorkspace({ records, loadState, storeCount, strat
               </div>
 
               {actual ? <div className="history-actual">
-                <p>{actual.note || '已回填实际销售额与报损。'}</p>
-                <button onClick={onReview}>让助手复盘<ArrowRight size={14}/></button>
+                <p className="history-actual-line"><b>执行偏差</b>{fields.actions || fields.legacyNote || '未填写'}</p>
+                <p className="history-actual-line"><b>外部因素</b>{fields.external || '未填写'}</p>
+                <ul className="history-pending"><li className="history-pending-title">待核对项</li>{pendingItems(record).map(item => <li key={item}>{item}</li>)}</ul>
+                <div className="history-actual-actions">
+                  <button onClick={onReview}>让助手复盘<ArrowRight size={14}/></button>
+                  <button onClick={() => onNextRound(record)}>按已核实结果进入下一轮<ArrowRight size={14}/></button>
+                </div>
               </div> : <div className="history-pending-note">
-                <p>方案已保存；回填实际销售额、报损和执行情况后，助手才能复盘。</p>
+                <p>方案已保存；回填实际销售额、报损、执行偏差和外部因素后，助手才能复盘。</p>
                 <button className="primary-button" onClick={() => onBackfill(record)}><Plus size={14}/>回填经营结果</button>
               </div>}
 
@@ -226,6 +235,7 @@ export default function HistoryWorkspace({ records, loadState, storeCount, strat
                 <div className="history-plan-tags restock">
                   {record.plan.restock.map(item => <span key={item.productId}>{item.name}<b>{item.suggestedQuantity} 盒</b></span>)}
                 </div>
+                <p className="history-data-version">数据版本：{record.plan.dataVersion ?? '旧记录未记录'} · 采用时的参数和计算结果已存在这条记录里，不随当前配置变化。</p>
               </details>
             </div>
           </article>;

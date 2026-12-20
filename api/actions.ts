@@ -7,7 +7,14 @@ import { computePlan } from '../src/lib/planner.js';
 
 const actualSchema = z.object({
   id: z.string().uuid(), sessionId: sessionSchema,
-  actuals: z.object({ revenue: z.number().min(0).max(1000000), waste: z.number().int().min(0).max(10000), note: z.string().min(1).max(1000) }),
+  // 回填分“执行偏差”和“外部因素”；note 是旧记录的兼容字段。
+  actuals: z.object({
+    revenue: z.number().min(0).max(1000000),
+    waste: z.number().int().min(0).max(10000),
+    actions: z.string().min(1).max(1000).optional(),
+    external: z.string().max(1000).optional(),
+    note: z.string().max(1000).optional(),
+  }).refine(value => Boolean(value.actions || value.note), '请填写实际做了什么'),
 });
 export default async function handler(req: ApiRequest, res: ServerResponse) {
   if (preflight(req,res)) return;

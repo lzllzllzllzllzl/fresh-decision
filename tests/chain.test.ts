@@ -116,6 +116,16 @@ test('acquisition derives peak days from sales dates and labels its estimates', 
   assert.equal(one.segments[0].id, 'group');
 });
 
+test('投诉升级给出明确流程，普通政策不显示升级步骤', () => {
+  const answer = answerService('吃出问题了要投诉', staticChainConfig());
+  assert.equal(answer.escalate, true);
+  assert.ok(answer.escalationSteps.length >= 3);
+  assert.match(answer.escalationSteps[0], /停止食用/);
+  const normal = answerService('水果坏了怎么赔', staticChainConfig());
+  assert.equal(normal.escalate, false);
+  assert.equal(normal.escalationSteps.length, 0);
+});
+
 test('获客：同一场活动在两张卡里数字一致，同一渠道的另一种活动要说明不是同一次', () => {
   const config = staticChainConfig();
   const plan = suggestAcquisition(snapshot, config);

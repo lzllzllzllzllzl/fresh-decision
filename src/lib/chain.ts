@@ -72,6 +72,8 @@ export interface ServicePolicy {
   answer: string;
   compensationCap: string | null;
   escalate: boolean;
+  /** 政策版本；问助手时带上，方便核对引用的是哪一版。 */
+  policyVersion?: string | null;
 }
 
 export interface ChainConfig {
@@ -242,6 +244,8 @@ export interface ServiceAnswer {
   matched: ServicePolicy[];
   answer: string;
   escalate: boolean;
+  /** 需要升级店主时的明确流程，而不是只说“未收录”。 */
+  escalationSteps: string[];
   warnings: string[];
 }
 
@@ -711,6 +715,9 @@ export function answerService(question: string, config: ChainConfig = staticChai
     matched,
     answer,
     escalate,
+    escalationSteps: escalate
+      ? ['立即停止食用，保留小票、照片和剩余商品', '联系店主（电话或到店），说明时间、症状和购买批次', '店主记录并协商赔付；涉及人身不适建议就医', '需要时按门店食品安全流程上报']
+      : [],
     warnings: ['政策为演示配置，实际以门店公示为准。', '不构成食品安全承诺；涉及人身不适必须升级店主。'],
   };
 }

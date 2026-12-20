@@ -105,6 +105,8 @@ export interface DailyPlan {
   demandLevel: DemandLevel;
   /** 明日缓冲比例；旧记录没有这个字段，按 strategy 推断（优先去库存 0%，其余 8%）。 */
   bufferPct?: number;
+  /** 采用时依据的数据版本：快照的批次、流水和订单指纹。 */
+  dataVersion?: string;
   date: string;
   nextDate: string;
   pricing: PricingRow[];
@@ -183,6 +185,15 @@ export interface ActionRecord {
   plan: DailyPlan;
   /** 采用时依据的 AI 决策；店主手动调整后采用则为空。 */
   aiDecision?: AiDecision | null;
-  actuals: { revenue?: number; waste?: number; note?: string } | null;
+  actuals: {
+    revenue?: number;
+    waste?: number;
+    /** 实际做了什么、和方案哪里不同（执行偏差）。 */
+    actions?: string;
+    /** 外部因素：天气、活动、施工等。 */
+    external?: string;
+    /** 旧记录只有一段备注，兼容显示。 */
+    note?: string;
+  } | null;
   createdAt: string;
 }

@@ -138,7 +138,7 @@ export default function ChainWorkspace({ snapshot, plan, scenario, refreshKey = 
         <div className="chain-table-wrap"><table className="chain-table"><thead><tr><th>候选</th><th>毛利</th><th>货架期</th><th>试销</th></tr></thead><tbody>{view.selection.rows.map(row => <tr key={row.id}><td><strong>{row.name}</strong><small>{row.spec} · {row.category}</small></td><td>{Math.round(row.marginRatio * 100)}%<small>¥{money(row.margin)}/{row.unit}</small></td><td>{row.shelfLifeDays} 天<small>损耗 {row.lossRisk === 'low' ? '低' : row.lossRisk === 'medium' ? '中' : '高'}</small></td><td><b>{row.suggestedTrial}</b> {row.unit}<small>¥{money(row.trialCost)}{row.categoryTrend === null ? ' · 无同品类数据' : ` · 同品类 ${row.categoryTrend}×`}</small><small className={row.meetsMinOrder ? '' : 'is-alert'}>{row.conversionKnown ? `起订 ${row.minOrder} ${row.purchaseUnit}` : '缺少换算依据，未校验起订量'}{row.conversionKnown && row.purchaseUnit !== row.unit ? `（1 ${row.purchaseUnit} = ${row.unitsPerPurchaseUnit} ${row.unit}）` : ''}{row.conversionKnown && !row.meetsMinOrder ? '，低于起订量' : ''}</small></td></tr>)}</tbody></table></div>
         <p className="chain-warn">{view.selection.warnings[0]}</p>
         {view.selection.warnings.length > 1 && <p className="chain-warn chain-warn-units">{view.selection.warnings.slice(1).map((text, index) => <span key={index}>{text}</span>)}</p>}
-        <button className="chain-ask" disabled={chatBusy} onClick={() => onAsk('下一批进什么新品类？给我试销建议和理由。')}>问助手：下一批进什么<ArrowRight size={14} /></button>
+        <button className="chain-ask" disabled={chatBusy} onClick={() => onAsk(`试销预算 ${selectionBudget} 元，下一批进什么新品类？给我试销建议和理由。`)}>问助手：下一批进什么<ArrowRight size={14} /></button>
       </section>
 
       <section className="chain-card" id="chain-promotion">
@@ -178,10 +178,10 @@ export default function ChainWorkspace({ snapshot, plan, scenario, refreshKey = 
           <span className="chain-badge">政策原文</span>
         </header>
         <div className="chain-service-form"><input aria-label="客服问题" value={serviceQuestion} onChange={event => setServiceQuestion(event.target.value)} placeholder="比如：顾客说蓝莓坏了怎么赔？" /><button onClick={() => setServiceAnswer(answerService(serviceQuestion, serviceConfig))}>查政策</button></div>
-        <div className="chain-service-answer"><span className="chain-answer-label">{serviceAnswer ? '政策匹配' : '示例'}</span><p>{(serviceAnswer ?? view.service.sample).answer}</p>{(serviceAnswer ?? view.service.sample).escalate && <small className="chain-escalate">需要升级店主处理</small>}</div>
+        <div className="chain-service-answer"><span className="chain-answer-label">{serviceAnswer ? '政策匹配' : '示例'}</span><p>{(serviceAnswer ?? view.service.sample).answer}</p>{(serviceAnswer ?? view.service.sample).escalate && <small className="chain-escalate">需要升级店主处理</small>}{(serviceAnswer ?? view.service.sample).escalationSteps.length > 0 && <ol className="chain-escalation">{(serviceAnswer ?? view.service.sample).escalationSteps.map((step, index) => <li key={index}>{step}</li>)}</ol>}</div>
         <div className="chain-policy-chips">{view.service.policies.map(policy => <button key={policy.id} onClick={() => { setServiceQuestion(policy.question); setServiceAnswer(answerService(policy.question, serviceConfig)); }}>{policy.category}</button>)}</div>
         <p className="chain-warn">{(serviceAnswer ?? view.service.sample).warnings[0]}</p>
-        <button className="chain-ask" disabled={chatBusy} onClick={() => onAsk('顾客说蓝莓坏了怎么赔？请引用门店政策并说明赔付上限。')}>问助手：坏果怎么赔<ArrowRight size={14} /></button>
+        <button className="chain-ask" disabled={chatBusy} onClick={() => { const answer = serviceAnswer ?? view.service.sample; const versions = answer.matched.map(policy => policy.policyVersion).filter(Boolean).join('、'); onAsk(`${answer.question} 请按“${answer.category}”政策回答${versions ? `（政策版本 ${versions}）` : ''}，说明赔付上限${answer.escalate ? '，并给出升级店主的流程' : ''}。`); }}>问助手：{serviceAnswer ? serviceAnswer.category : '坏果怎么赔'}<ArrowRight size={14} /></button>
       </section>
     </div>
 

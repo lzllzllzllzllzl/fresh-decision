@@ -169,3 +169,17 @@
 .history-empty.is-error h3 { color: #8a4b2c; }
 .history-stale { display: flex; align-items: center; gap: 8px; font-size: 10px; color: #8a5326; background: #f5e6d8; border: 1px solid #e6c9ad; border-radius: 2px; padding: 9px 12px; margin-bottom: 10px; }
 .history-stale button { font-family: inherit; font-size: 10px; color: #8a4b2c; background: #fffdf6; border: 1px solid #d9b48f; border-radius: 3px; padding: 4px 8px; cursor: pointer; }
+
+/* 复盘：执行偏差、外部因素、待核对项分开显示 */
+.history-actual-line { font-size: 10px; color: #6f7a65; line-height: 1.7; margin: 3px 0; }
+.history-actual-line b { display: inline-block; min-width: 52px; color: #52783d; font-weight: 600; }
+.history-pending { margin: 6px 0 0; padding-left: 16px; font-size: 9.5px; color: #8a7a5d; line-height: 1.8; }
+.history-pending-title { list-style: none; margin-left: -16px; color: #8a5a2b; font-weight: 600; }
+.history-actual-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 8px; }
+.history-data-version { font-size: 9px; color: #93997f; line-height: 1.7; margin: 8px 0 0; }
+.next-round-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 10px 0; }
+.next-round-summary div { background: #f7f6ec; border: 1px solid #e4e4d2; border-radius: 4px; padding: 7px 9px; font-size: 10px; color: #6f7a65; }
+.next-round-summary strong { display: block; font-size: 14px; color: #2f4a35; margin-top: 2px; }
+.next-round-uses { margin: 8px 0; padding-left: 16px; font-size: 10px; color: #5a7151; line-height: 1.8; }
+.next-round-note { font-size: 9.5px; color: #8a9182; line-height: 1.7; margin-top: 8px; }
+@media (max-width: 620px) { .next-round-summary { grid-template-columns: 1fr; } }

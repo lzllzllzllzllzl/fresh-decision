@@ -175,3 +175,6 @@
 .data-status-item { display: inline-flex; align-items: center; gap: 5px; }
 .data-status-item.is-loading { color: #52783d; }
 .chain-loading.is-blocked { color: #a5563c; }
+
+/* 客服升级流程：明确步骤，而不是只说“未收录” */
+.chain-escalation { margin: 6px 0 0; padding-left: 18px; font-size: 9.5px; color: #8a5a2b; line-height: 1.8; }

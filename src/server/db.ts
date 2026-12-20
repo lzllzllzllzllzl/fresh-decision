@@ -86,7 +86,7 @@ export async function readChainData(): Promise<ChainConfig> {
     servicePolicies: policies.map((row: Record<string, unknown>) => ({
       id: String(row.id), category: String(row.category), keywords: String(row.keywords ?? '').split(',').filter(Boolean),
       question: String(row.question), answer: String(row.answer), compensationCap: row.compensation_cap === null ? null : String(row.compensation_cap),
-      escalate: Boolean(row.escalate),
+      escalate: Boolean(row.escalate), policyVersion: row.policy_version === null || row.policy_version === undefined ? null : String(row.policy_version),
     })),
   };
 }
