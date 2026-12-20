@@ -4,8 +4,8 @@ import { computePlan } from '../lib/planner.js';
 import type { AiDecision, DecisionResult, DemandLevel, PlanLevers, Snapshot, ToolTrace } from '../lib/types.js';
 
 type Message = { role: 'system' | 'user' | 'assistant'; content: string };
-/** 模型的一次回复；finishReason 为 length 表示输出被 max_tokens 截断。 */
-export type ModelReply = { content: string; finishReason: string | null };
+/** 模型的一次回复；finishReason 为 length 表示输出被 max_tokens 截断，reasoningChars 是思考段的长度。 */
+export type ModelReply = { content: string; finishReason: string | null; reasoningChars?: number; completionTokens?: number };
 /** 可注入的模型调用：线上用 DeepSeek，测试用假实现（直接返回正文字符串也可以）。 */
 export type DecisionModel = (messages: Message[], signal: AbortSignal) => Promise<string | ModelReply>;
 
@@ -15,18 +15,22 @@ async function callDeepSeek(messages: Message[], signal: AbortSignal): Promise<M
   const base = (process.env.DEEPSEEK_BASE_URL || 'https://api.deepseek.com').replace(/\/+$/, '');
   // 不开 response_format=json_object：线上实测开了以后 deepseek-flash 的返回无法解析，而同一模型在普通模式下
   // 返回的 JSON 是正常的。这里靠提示词约束格式，再用 extractJson 宽松提取。
+  // 输出长度给得宽：模型会先思考，思考太长时正文会被截断甚至为空。
   const response = await fetch(`${base}/chat/completions`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${process.env.DEEPSEEK_API_KEY}` },
-    body: JSON.stringify({ model, messages, temperature: 0.3, max_tokens: 2000 }),
+    body: JSON.stringify({ model, messages, temperature: 0.3, max_tokens: 8000 }),
     signal,
   });
   if (!response.ok) throw new Error(`模型服务 ${response.status}`);
-  const data = await response.json() as { choices?: { message?: { content?: unknown }; finish_reason?: string | null }[] };
+  const data = await response.json() as {
+    choices?: { message?: { content?: unknown; reasoning_content?: unknown }; finish_reason?: string | null }[];
+    usage?: { completion_tokens?: number };
+  };
   const choice = data.choices?.[0];
   const content = typeof choice?.message?.content === 'string' ? choice.message.content : '';
-  if (!content.trim()) throw new Error('模型没有返回内容');
-  return { content, finishReason: choice?.finish_reason ?? null };
+  const reasoning = typeof choice?.message?.reasoning_content === 'string' ? choice.message.reasoning_content : '';
+  return { content, finishReason: choice?.finish_reason ?? null, reasoningChars: reasoning.length, completionTokens: data.usage?.completion_tokens };
 }
 
 /** 把失败原因说成店主能懂的一句话，并说明已经回退到规则建议。 */
@@ -60,19 +64,24 @@ export async function decideDailyPlan(options: {
   let source: DecisionResult['source'] = 'rules';
   let note = 'AI 未连接，按平衡经营规则给出建议。';
   let lastReply: ModelReply | null = null;
-  let problem: 'json' | 'choice' = 'json';
+  let problem: 'json' | 'choice' | 'empty' = 'json';
 
   try {
     if (!options.callModel && !process.env.DEEPSEEK_API_KEY) throw new Error('模型未配置');
     const prompt = buildDecisionMessages({ snapshot: options.snapshot, budget: options.budget, candidates, goal: options.goal });
     const conversation: Message[] = [{ role: 'system', content: prompt.system }, { role: 'user', content: prompt.user }];
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? 30000);
+    const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? 60000);
     try {
-      // 最多两轮：第一轮格式或选择无效时，带着具体问题让模型重发一次。
+      // 最多两轮：第一轮没有正文、格式不对或选择无效时，带着具体问题让模型重发一次。
       for (let attempt = 0; attempt < 2; attempt++) {
         const reply = await (options.callModel ?? callDeepSeek)(conversation, controller.signal);
         lastReply = typeof reply === 'string' ? { content: reply, finishReason: null } : reply;
+        if (!lastReply.content.trim()) {
+          problem = 'empty';
+          conversation.push({ role: 'user', content: '上一次你没有给出任何内容。不用展示推理过程，直接返回一个 JSON 对象。' });
+          continue;
+        }
         conversation.push({ role: 'assistant', content: lastReply.content });
         const parsed = extractJson(lastReply.content);
         if (!parsed) {
@@ -90,10 +99,10 @@ export async function decideDailyPlan(options: {
         break;
       }
     } finally { clearTimeout(timer); }
-    if (!decision) throw new Error(problem === 'choice' ? 'AI 的选择不在候选里' : 'AI 返回的不是合法 JSON');
+    if (!decision) throw new Error(problem === 'choice' ? 'AI 的选择不在候选里' : problem === 'empty' ? '模型没有返回内容' : 'AI 返回的不是合法 JSON');
     source = 'deepseek';
     const chosen = candidates.find(candidate => candidate.id === decision!.choiceId) ?? buildCandidate(options.snapshot, options.budget, decision.levers);
-    const unmatched = unmatchedNumbers([decision.headline, decision.reason, decision.watch, ...decision.actions].join(' '), factNumbers(options.snapshot, options.budget, chosen));
+    const unmatched = unmatchedNumbers([decision.headline, decision.reason, decision.watch, ...decision.actions].join(' '), factNumbers(options.snapshot, options.budget, chosen, candidates));
     if (unmatched.length) decision.warnings.push(`AI 理由里的 ${unmatched.slice(0, 3).join('、')} 在候选表里找不到，请以下方表格为准。`);
   } catch (error) {
     note = fallbackNote(error);
@@ -103,9 +112,10 @@ export async function decideDailyPlan(options: {
     const plan = computePlan(options.snapshot, fallbackLevers.pricing, options.budget, fallbackLevers.demandLevel, { bufferPct: fallbackLevers.bufferPct });
     decision = fallbackDecision(plan, fallbackLevers, note);
   }
-  // 回退时留下诊断信息：模型说到哪里被截断、返回的开头是什么，方便在调用记录和日志里查原因。
-  const debug = source === 'deepseek' || !lastReply ? null : { finishReason: lastReply.finishReason, preview: lastReply.content.slice(0, 200) };
-  if (debug) console.warn(`[choose_daily_plan] 回退到规则建议：${note} finishReason=${debug.finishReason} preview=${JSON.stringify(debug.preview)}`);
+  // 回退时留下诊断信息：模型是否被截断、思考了多长、返回的开头是什么，方便在调用记录和日志里查原因。
+  const debug = source === 'deepseek' || !lastReply ? null
+    : { finishReason: lastReply.finishReason, reasoningChars: lastReply.reasoningChars ?? null, completionTokens: lastReply.completionTokens ?? null, preview: lastReply.content.slice(0, 200) };
+  if (debug) console.warn(`[choose_daily_plan] 回退到规则建议：${note} ${JSON.stringify(debug)}`);
   const elapsedMs = Date.now() - started;
   const trace: ToolTrace = {
     id: randomUUID(), name: 'choose_daily_plan', arguments: { budget: options.budget, demandLevel: options.demandLevel ?? 'base', ...(options.goal ? { goal: options.goal } : {}) },

@@ -95,13 +95,22 @@ export function validateDecision(raw: unknown, candidates: PlanCandidate[]): AiD
   };
 }
 
-/** 候选结果和当天事实里的全部数字，用来核对 AI 理由里引用的数。 */
-export function factNumbers(snapshot: Snapshot, budget: number, candidate: PlanCandidate): Set<number> {
+const candidateMetrics = ['estimatedTodayRevenue', 'estimatedTodayGrossProfit', 'purchaseAmount', 'expiryRemaining', 'restockBoxes', 'shortageRisk', 'leftover'] as const;
+
+/** 候选结果和当天事实里的全部数字，用来核对 AI 理由里引用的数。传入全部候选时，候选之间的差也算对得上。 */
+export function factNumbers(snapshot: Snapshot, budget: number, candidate: PlanCandidate, candidates: PlanCandidate[] = [candidate]): Set<number> {
   const plan = computePlan(snapshot, candidate.levers.pricing, budget, candidate.levers.demandLevel, { bufferPct: candidate.levers.bufferPct });
+  // “比少让价多赚 185.54 元”这类两个候选之间的差，是从表里算得出来的
+  const differences: number[] = [];
+  for (const metric of candidateMetrics) {
+    const values = candidates.map(item => item[metric]);
+    for (let i = 0; i < values.length; i++) for (let j = i + 1; j < values.length; j++) differences.push(Math.abs(values[i] - values[j]));
+  }
   const values = [
     budget, Math.round(candidate.levers.bufferPct * 100),
     candidate.estimatedTodayRevenue, candidate.estimatedTodayGrossProfit, candidate.expiryRemaining,
     candidate.purchaseAmount, candidate.restockBoxes, candidate.shortageRisk, candidate.leftover,
+    ...candidates.map(item => budget - item.purchaseAmount), ...differences,
     ...plan.pricing.flatMap(row => [row.quantity, row.suggestedPrice, row.estimatedSold, row.remaining, row.ageDays, row.daysLeft + 1]),
     ...plan.restock.flatMap(row => [row.demandLow, row.demandBase, row.demandHigh, row.safetyBuffer, row.usableCarryover, row.incoming, row.suggestedQuantity, row.confirmedOrders]),
     ...snapshot.batches.map(batch => batch.quantity),
@@ -109,9 +118,9 @@ export function factNumbers(snapshot: Snapshot, budget: number, candidate: PlanC
   return new Set(values.map(value => money(Number(value))));
 }
 
-/** 只核对金额、价格和三位以上的数量；百分比和个位数不核对，避免误报。 */
+/** 只核对金额、价格和三位以上的数量；百分比、个位数和批次号（BL-1217）里的数字不核对，避免误报。 */
 export function unmatchedNumbers(text: string, facts: Set<number>): string[] {
-  const withoutPercent = text.replace(/\d+(?:\.\d+)?\s*%/g, ' ');
+  const withoutPercent = text.replace(/\d+(?:\.\d+)?\s*%/g, ' ').replace(/[A-Za-z]+-?\d+/g, ' ');
   const tokens = [...withoutPercent.matchAll(/(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?/g)]
     .map(match => `${match[1].replace(/,/g, '')}${match[2] ?? ''}`);
   const checked = tokens.filter(token => token.includes('.') || token.length >= 3);

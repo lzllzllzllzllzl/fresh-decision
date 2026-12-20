@@ -30,10 +30,12 @@ export default function AiDecisionCard({ decision, loading, blocked, manual, pla
   const headline = manual ? `已手动调整：${leverSummary(levers)}` : d ? d.headline : expiring ? `今天先处理 ${expiring} 盒今天到期的货` : '今天没有到期批次，按建议价销售';
   const reason = manual ? plan.recommendation : d ? d.reason : plan.recommendation;
   const watch = manual ? '你改了杠杆，下面两张决策卡按你的选择重新计算。' : d ? d.watch || plan.warnings[0] : '采购前请现场确认批次品质，需求区间为预测估算。';
+  // 规则建议分两种：没配模型（未连接），或模型这次没完成决策（超时、没正文、选择无效）
+  const disconnected = /未连接/.test(d?.warnings[0] ?? '') || !d;
   const source = loading ? `DeepSeek 正在比较 ${candidates.length || 27} 种做法…`
     : !d ? '决策暂时不可用 · 以下为规则计算'
     : decision?.source === 'deepseek' ? `DeepSeek · 比较了 ${candidates.length} 种做法 · ${((decision?.elapsedMs ?? 0) / 1000).toFixed(1)} 秒`
-    : '规则建议 · AI 未连接';
+    : disconnected ? '规则建议 · AI 未连接' : '规则建议 · AI 本次未完成决策';
 
   const rows = useMemo(() => {
     if (!d) return candidates;
@@ -70,7 +72,7 @@ export default function AiDecisionCard({ decision, loading, blocked, manual, pla
     {showEvidence && !blocked && <div className="ai-evidence">
       <p className="ai-evidence-intro">{d ? (decision?.source === 'deepseek'
         ? `引擎先算出 ${candidates.length} 种做法，AI 选了「${leverSummary(d.levers)}」${d.choiceId ? '' : '（缓冲不在三档里，按它给的数值计算）'}。`
-        : `AI 未连接：下面是引擎算出的 ${candidates.length} 种做法，当前按「${leverSummary(d.levers)}」。`) : `引擎算出的 ${candidates.length} 种做法，当前按「${leverSummary(levers)}」。`}</p>
+        : `AI ${disconnected ? '未连接' : '本次未完成决策'}：下面是引擎算出的 ${candidates.length} 种做法，当前按「${leverSummary(d.levers)}」。`) : `引擎算出的 ${candidates.length} 种做法，当前按「${leverSummary(levers)}」。`}</p>
       {d && d.rejected.length > 0 && <ul className="ai-rejected">{d.rejected.map(item => <li key={item.choiceId}><X size={11} />没选「{leverSummary(candidates.find(candidate => candidate.id === item.choiceId)?.levers ?? d.levers)}」：{item.why}</li>)}</ul>}
       <div className="ai-evidence-scroll"><table className="ai-evidence-table">
         <thead><tr><th>让价力度</th><th>明日缓冲</th><th>需求情景</th><th>预计销售额</th><th>毛利</th><th>到期余货</th><th>采购额</th><th>缺货风险</th><th>明日余量</th><th /></tr></thead>

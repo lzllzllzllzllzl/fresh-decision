@@ -205,34 +205,69 @@ test('两轮都不行才回退，并在调用记录里留下诊断信息', async
   assert.equal(failed.source, 'rules');
   assert.equal(failed.trace.ok, false);
   assert.match(failed.decision.warnings[0], /不是合法 JSON/);
-  assert.deepEqual((failed.trace.result as { debug: unknown }).debug, { finishReason: null, preview: '还是不行' });
+  assert.deepEqual((failed.trace.result as { debug: unknown }).debug, { finishReason: null, reasoningChars: null, completionTokens: null, preview: '还是不行' });
 
   const wrongTwice = await decideDailyPlan({ snapshot, budget, callModel: async () => ({ content: JSON.stringify({ choiceId: 'made-up', headline: 'x', reason: 'y' }), finishReason: 'stop' }) });
   assert.match(wrongTwice.decision.warnings[0], /不在候选范围内/);
-  assert.deepEqual((wrongTwice.trace.result as { debug: unknown }).debug, { finishReason: 'stop', preview: JSON.stringify({ choiceId: 'made-up', headline: 'x', reason: 'y' }) });
+  assert.deepEqual((wrongTwice.trace.result as { debug: unknown }).debug, { finishReason: 'stop', reasoningChars: null, completionTokens: null, preview: JSON.stringify({ choiceId: 'made-up', headline: 'x', reason: 'y' }) });
 
-  const blank = await decideDailyPlan({ snapshot, budget, callModel: async () => ({ content: '   ', finishReason: 'length' }) });
-  assert.match(blank.decision.warnings[0], /不是合法 JSON/);
-  assert.deepEqual((blank.trace.result as { debug: unknown }).debug, { finishReason: 'length', preview: '   ' });
+  // 正文为空（比如思考太长把输出用完了）也先重试一次，两次都空才回退
+  const blankReplies = ['   ', ''];
+  const blank = await decideDailyPlan({ snapshot, budget, callModel: async () => blankReplies.shift() as string });
+  assert.equal(blankReplies.length, 0);
+  assert.match(blank.decision.warnings[0], /没有返回内容/);
+  assert.deepEqual((blank.trace.result as { debug: unknown }).debug, { finishReason: null, reasoningChars: null, completionTokens: null, preview: '' });
+});
 
-  // 真实调用：普通模式（不带 response_format），模型没返回内容时如实说明
+test('真实调用：普通模式、输出长度放宽，只思考没正文时会再要一次', async () => {
   const previousKey = process.env.DEEPSEEK_API_KEY;
   process.env.DEEPSEEK_API_KEY = 'test-key';
   const originalFetch = globalThis.fetch;
-  const sent: { body: Record<string, unknown> | null } = { body: null };
+  const sent: { bodies: Record<string, unknown>[] } = { bodies: [] };
   globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
-    sent.body = JSON.parse(String(init?.body));
-    return new Response(JSON.stringify({ choices: [{ message: { content: '' }, finish_reason: 'length' }] }), { status: 200 });
+    const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+    sent.bodies.push(body);
+    // 第一次只有思考没有正文，第二次正常给出 JSON
+    const message = sent.bodies.length === 1
+      ? { content: '', reasoning_content: '想一想' }
+      : { content: JSON.stringify({ choiceId: 'clearance-0-base', headline: '先清到期蓝莓', reason: '到期余货 0 盒。' }) };
+    return new Response(JSON.stringify({ choices: [{ message, finish_reason: sent.bodies.length === 1 ? 'length' : 'stop' }], usage: { completion_tokens: 8000 } }), { status: 200 });
   }) as typeof fetch;
   try {
+    const result = await decideDailyPlan({ snapshot, budget });
+    assert.equal(sent.bodies.length, 2);
+    assert.equal(result.source, 'deepseek');
+    assert.equal(result.decision.choiceId, 'clearance-0-base');
+    for (const body of sent.bodies) {
+      assert.equal(body.response_format, undefined);
+      assert.equal(body.max_tokens, 8000);
+      assert.equal(body.model, 'deepseek-flash');
+    }
+    const second = sent.bodies[1].messages as { role: string; content: string }[];
+    assert.equal(second[second.length - 1].role, 'user');
+    assert.match(second[second.length - 1].content, /直接返回一个 JSON 对象/);
+
+    // 两次都只有思考：回退，并记下结束原因、思考长度和 token 用量
+    sent.bodies.length = 0;
+    globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
+      sent.bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+      return new Response(JSON.stringify({ choices: [{ message: { content: '', reasoning_content: '想了很久' }, finish_reason: 'length' }], usage: { completion_tokens: 8000 } }), { status: 200 });
+    }) as typeof fetch;
     const emptyReply = await decideDailyPlan({ snapshot, budget });
+    assert.equal(sent.bodies.length, 2);
     assert.match(emptyReply.decision.warnings[0], /没有返回内容/);
-    assert.equal((emptyReply.trace.result as { debug?: unknown }).debug, undefined);
-    assert.equal(sent.body?.response_format, undefined);
-    assert.equal(sent.body?.max_tokens, 2000);
-    assert.equal(sent.body?.model, 'deepseek-flash');
+    assert.deepEqual((emptyReply.trace.result as { debug: unknown }).debug, { finishReason: 'length', reasoningChars: 4, completionTokens: 8000, preview: '' });
   } finally {
     globalThis.fetch = originalFetch;
     if (previousKey === undefined) delete process.env.DEEPSEEK_API_KEY; else process.env.DEEPSEEK_API_KEY = previousKey;
   }
+});
+
+test('数字核对不把批次号和候选之间的差当成编造', () => {
+  const facts = factNumbers(snapshot, budget, pick('balanced-15-base'), candidates);
+  const steady = pick('steady-15-base');
+  const gain = Math.round((steady.estimatedTodayGrossProfit - pick('balanced-15-base').estimatedTodayGrossProfit) * 100) / 100;
+  assert.match(snapshot.batches[0].id, /^[A-Z]+-\d+$/);
+  assert.deepEqual(unmatchedNumbers(`为 ${snapshot.batches[0].id} 设临期专区；比少让价少赚 ${gain} 元，预算还剩 ${budget - pick('balanced-15-base').purchaseAmount} 元。`, facts), []);
+  assert.deepEqual(unmatchedNumbers('采购 667.5 元，多花了 300.25 元。', facts), ['300.25']);
 });
