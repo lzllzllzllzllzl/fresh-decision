@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { applyScenario, createDemoSnapshot } from '../src/lib/demo';
 import { computePlan } from '../src/lib/planner';
 import {
-  buildCandidate, buildDecisionMessages, candidateId, defaultLevers, factNumbers, fallbackDecision,
+  buildCandidate, buildDecisionMessages, candidateId, defaultLevers, extractJson, factNumbers, fallbackDecision,
   generateCandidates, unmatchedNumbers, validateDecision,
 } from '../src/lib/decision';
 import { decideDailyPlan } from '../src/server/decision';
@@ -149,4 +149,90 @@ test('换情景时候选跟着变：新增订单后高需求候选的缺货风�
   const baseDemand = withOrder.filter(candidate => candidate.levers.demandLevel === 'base');
   const sumRisk = (rows: typeof withOrder) => rows.reduce((sum, row) => sum + row.shortageRisk, 0);
   assert.ok(sumRisk(highDemand) <= sumRisk(baseDemand));
+});
+
+test('模型回复里夹带思考段、代码围栏、解释或被截断时，也能取出 JSON', () => {
+  assert.deepEqual(extractJson('{"choiceId":"balanced-8-base"}'), { choiceId: 'balanced-8-base' });
+  assert.deepEqual(extractJson('```json\n{"choiceId":"balanced-8-base"}\n```'), { choiceId: 'balanced-8-base' });
+  assert.deepEqual(extractJson('<think>先比较一下</think>\n好的：```JSON\n{"choiceId":"balanced-8-base","levers":{"bufferPct":0.08}}\n```'), { choiceId: 'balanced-8-base', levers: { bufferPct: 0.08 } });
+  assert.deepEqual(extractJson('前面是一句解释\n{"choiceId":"balanced-8-base"}\n后面又是一句'), { choiceId: 'balanced-8-base' });
+  // 被截断：补齐引号和括号，丢掉没写完的最后一项
+  assert.deepEqual(extractJson('{"choiceId":"clearance-0-base","reason":"到期余货 0 盒","actions":["摆到门口","贴临期标'), { choiceId: 'clearance-0-base', reason: '到期余货 0 盒', actions: ['摆到门口'] });
+  assert.deepEqual(extractJson('{"choiceId":"clearance-0-base","headline":"x","reason":"y","rejected":[{"choiceId":"balanced-8-base","why":"余'), { choiceId: 'clearance-0-base', headline: 'x', reason: 'y', rejected: [{ choiceId: 'balanced-8-base', why: '余' }] });
+  assert.deepEqual(extractJson('{"choiceId":"balanced-8-base","levers":{"pricing":"steady",'), { choiceId: 'balanced-8-base', levers: { pricing: 'steady' } });
+  assert.equal(extractJson('抱歉，我无法决定。'), null);
+  assert.equal(extractJson('[1,2,3]'), null);
+  assert.equal(extractJson(''), null);
+});
+
+test('输出被 max_tokens 截断时照样采用，只丢掉没写完的部分', async () => {
+  const truncated = await decideDailyPlan({ snapshot, budget, callModel: async () => ({ content: '{"choiceId":"steady-15-high","confidence":"high","headline":"今天少让价","reason":"毛利更高。","actions":["照常陈列","贴新', finishReason: 'length' }) });
+  assert.equal(truncated.source, 'deepseek');
+  assert.equal(truncated.decision.choiceId, 'steady-15-high');
+  assert.equal(truncated.decision.confidence, 'high');
+  assert.deepEqual(truncated.decision.actions, ['照常陈列']);
+});
+
+test('第一轮回复不是 JSON 或选择无效时，带着具体问题让模型重发一次', async () => {
+  const turns: { role: string; content: string }[][] = [];
+  let calls = 0;
+  const result = await decideDailyPlan({ snapshot, budget, callModel: async (messages) => {
+    calls += 1;
+    turns.push(messages.map(message => ({ role: message.role, content: message.content })));
+    return calls === 1 ? '我先比较一下这 27 种做法……' : JSON.stringify({ choiceId: 'clearance-0-base', headline: '先清到期蓝莓', reason: '到期余货 0 盒。' });
+  } });
+  assert.equal(calls, 2);
+  assert.equal(result.source, 'deepseek');
+  assert.equal(result.decision.choiceId, 'clearance-0-base');
+  assert.deepEqual(turns[1].map(message => message.role), ['system', 'user', 'assistant', 'user']);
+  assert.equal(turns[1][2].content, '我先比较一下这 27 种做法……');
+  assert.match(turns[1][3].content, /JSON 对象/);
+
+  let again = 0;
+  const invalidThenValid = await decideDailyPlan({ snapshot, budget, callModel: async (messages) => {
+    again += 1;
+    if (again === 1) return JSON.stringify({ choiceId: 'made-up', headline: 'x', reason: 'y' });
+    assert.match(messages[messages.length - 1].content, /choiceId 不在候选表里/);
+    return JSON.stringify({ choiceId: 'balanced-8-base', headline: '按平衡经营', reason: '到期余货 0 盒。' });
+  } });
+  assert.equal(invalidThenValid.source, 'deepseek');
+  assert.equal(again, 2);
+});
+
+test('两轮都不行才回退，并在调用记录里留下诊断信息', async () => {
+  const replies = [JSON.stringify({ choiceId: 'made-up', headline: 'x', reason: 'y' }), '还是不行'];
+  const failed = await decideDailyPlan({ snapshot, budget, callModel: async () => replies.shift() as string });
+  assert.equal(failed.source, 'rules');
+  assert.equal(failed.trace.ok, false);
+  assert.match(failed.decision.warnings[0], /不是合法 JSON/);
+  assert.deepEqual((failed.trace.result as { debug: unknown }).debug, { finishReason: null, preview: '还是不行' });
+
+  const wrongTwice = await decideDailyPlan({ snapshot, budget, callModel: async () => ({ content: JSON.stringify({ choiceId: 'made-up', headline: 'x', reason: 'y' }), finishReason: 'stop' }) });
+  assert.match(wrongTwice.decision.warnings[0], /不在候选范围内/);
+  assert.deepEqual((wrongTwice.trace.result as { debug: unknown }).debug, { finishReason: 'stop', preview: JSON.stringify({ choiceId: 'made-up', headline: 'x', reason: 'y' }) });
+
+  const blank = await decideDailyPlan({ snapshot, budget, callModel: async () => ({ content: '   ', finishReason: 'length' }) });
+  assert.match(blank.decision.warnings[0], /不是合法 JSON/);
+  assert.deepEqual((blank.trace.result as { debug: unknown }).debug, { finishReason: 'length', preview: '   ' });
+
+  // 真实调用：普通模式（不带 response_format），模型没返回内容时如实说明
+  const previousKey = process.env.DEEPSEEK_API_KEY;
+  process.env.DEEPSEEK_API_KEY = 'test-key';
+  const originalFetch = globalThis.fetch;
+  const sent: { body: Record<string, unknown> | null } = { body: null };
+  globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
+    sent.body = JSON.parse(String(init?.body));
+    return new Response(JSON.stringify({ choices: [{ message: { content: '' }, finish_reason: 'length' }] }), { status: 200 });
+  }) as typeof fetch;
+  try {
+    const emptyReply = await decideDailyPlan({ snapshot, budget });
+    assert.match(emptyReply.decision.warnings[0], /没有返回内容/);
+    assert.equal((emptyReply.trace.result as { debug?: unknown }).debug, undefined);
+    assert.equal(sent.body?.response_format, undefined);
+    assert.equal(sent.body?.max_tokens, 2000);
+    assert.equal(sent.body?.model, 'deepseek-flash');
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (previousKey === undefined) delete process.env.DEEPSEEK_API_KEY; else process.env.DEEPSEEK_API_KEY = previousKey;
+  }
 });

@@ -6,7 +6,7 @@ import type { ChatMessage, ChatResult, DailyPlan, DemandLevel, Snapshot, Strateg
 import type { WriteProposal } from '../lib/writeTypes.js';
 import type { DecisionResult } from '../lib/types.js';
 import { parseSalesStatement } from '../lib/writeLogic.js';
-import { generateCandidates } from '../lib/decision.js';
+import { generateCandidates, leverSummary } from '../lib/decision.js';
 import { decideDailyPlan } from './decision.js';
 import { answerService, planPromotion, recommendAssortment, staticChainConfig, suggestAcquisition, type ChainConfig } from '../lib/chain.js';
 import { executionHistory, readChainData } from './db.js';
@@ -56,6 +56,8 @@ export async function runAssistant(options: {
   const model = process.env.DEEPSEEK_MODEL || 'deepseek-flash';
   let selectedPlan: DailyPlan | undefined;
   let selectedDecision: DecisionResult | undefined;
+  // AI 经营决策是否回退成了规则建议：回退时这次工具调用不算成功。
+  let decisionFallback = false;
   const proposals: WriteProposal[] = [];
   let chainConfig: ChainConfig;
   try { chainConfig = await readChainData(); } catch { chainConfig = staticChainConfig(); }
@@ -143,9 +145,11 @@ ${options.summary ? '现在生成每日看板摘要：必须调用 compare_daily
               const a = choosePlanSchema.parse(args);
               const decision = await decideDailyPlan({ snapshot, budget: a.budget ?? budget, demandLevel: a.demandLevel ?? options.demandLevel, goal: a.goal });
               if (a.applyToDashboard !== false) selectedDecision = decision;
+              decisionFallback = decision.source !== 'deepseek';
               const reference = new Set(['balanced-8-base', 'clearance-0-base', 'steady-15-high']);
               result = {
-                fieldGuide: 'levers 是选中的三个杠杆（让价力度、明日缓冲、需求情景）；页面会按同样的杠杆重算，数字以页面为准。reason、watch、actions 可以直接转述给店主。',
+                fieldGuide: 'levers 是选中的三个杠杆（让价力度、明日缓冲、需求情景），leversText 是它们的中文说法；页面会按同样的杠杆重算，数字以页面为准。reason、watch、actions 可以直接转述给店主。需求情景 low、base、high 在回答里分别称为“需求偏低”“基准需求”“需求偏高”，不要展示英文枚举。source=rules 表示模型没有完成决策、这是规则建议，要如实告诉店主。',
+                leversText: leverSummary(decision.decision.levers),
                 decision: { source: decision.source, levers: decision.decision.levers, choiceId: decision.decision.choiceId, confidence: decision.decision.confidence, headline: decision.decision.headline, reason: decision.decision.reason, watch: decision.decision.watch, actions: decision.decision.actions, rejected: decision.decision.rejected, warnings: decision.decision.warnings, elapsedMs: decision.elapsedMs },
                 alternatives: generateCandidates(snapshot, a.budget ?? budget).filter(candidate => reference.has(candidate.id) && candidate.id !== decision.decision.choiceId),
               };
@@ -189,9 +193,10 @@ ${options.summary ? '现在生成每日看板摘要：必须调用 compare_daily
               result = { proposal };
               break;
             }
-            default: throw new Error('工具不在允许列表中');
-          }
-          trace.result = { ok: true, source: snapshot.source, asOf: snapshot.asOf, data: result, warnings: ['数据来自 Neon 数据库；预测与弹性为估算规则'] };
+          default: throw new Error('工具不在允许列表中');
+        }
+        if (trace.name === 'choose_daily_plan') trace.ok = !decisionFallback;
+        trace.result = { ok: trace.ok, source: snapshot.source, asOf: snapshot.asOf, data: result, warnings: ['数据来自 Neon 数据库；预测与弹性为估算规则'] };
         } catch (error) {
           trace.ok = false;
           trace.result = { ok: false, error: error instanceof z.ZodError ? '工具参数不合法' : error instanceof Error && error.message.includes('库存工具超时') ? error.message : '工具暂时不可用', data: null };

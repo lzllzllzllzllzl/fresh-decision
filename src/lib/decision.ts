@@ -118,6 +118,49 @@ export function unmatchedNumbers(text: string, facts: Set<number>): string[] {
   return [...new Set(checked.filter(token => !facts.has(money(Number(token)))))];
 }
 
+/**
+ * 从模型回复里取出 JSON 对象：去掉思考段和代码围栏，截取第一个 { 到最后一个 }；
+ * 输出被 max_tokens 截断时补上未闭合的引号和括号。取不出来返回 null。
+ */
+export function extractJson(raw: string): Record<string, unknown> | null {
+  const text = raw.replace(/<think>[\s\S]*?<\/think>/gi, '').replace(/```(?:json)?/gi, '');
+  const start = text.indexOf('{');
+  if (start === -1) return null;
+  const end = text.lastIndexOf('}');
+  const slice = end > start ? text.slice(start, end + 1) : text.slice(start);
+  const candidates = [slice, ...(end > start ? [closeTruncated(text.slice(start))] : [closeTruncated(slice)])];
+  for (const candidate of candidates) {
+    if (!candidate) continue;
+    try {
+      const parsed: unknown = JSON.parse(candidate);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed as Record<string, unknown>;
+    } catch { /* 试下一种 */ }
+  }
+  return null;
+}
+
+function closeTruncated(text: string): string | null {
+  const stack: string[] = [];
+  let inString = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (inString) {
+      if (ch === '\\') i++;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') inString = true;
+    else if (ch === '{' || ch === '[') stack.push(ch === '{' ? '}' : ']');
+    else if ((ch === '}' || ch === ']') && stack[stack.length - 1] === ch) stack.pop();
+  }
+  if (!stack.length && !inString) return null;
+  let out = text.replace(/\\$/, '');
+  if (inString) out += '"';
+  // 去掉悬空的 "键": 、,"键" 和末尾逗号，再补齐括号
+  out = out.replace(/,?\s*"[^"\\]*"\s*:\s*$/, '').replace(/,\s*"[^"\\]*"$/, '').replace(/,\s*$/, '');
+  return out + stack.reverse().join('');
+}
+
 /** AI 不可用时的建议：杠杆取默认值，文案来自规则引擎的计算结果。 */
 export function fallbackDecision(plan: DailyPlan, levers: PlanLevers, note: string): AiDecision {
   const expiring = plan.pricing.filter(row => row.daysLeft === 0).reduce((sum, row) => sum + row.quantity, 0);
