@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { receiptIssues, receiptSchema, type ReceiptDocument, type SalesImport } from '../lib/receipts.js';
+import { expectedWrites, receiptIssues, receiptSchema, sameDocument, type ImportStatus, type ReceiptDocument, type SalesImport } from '../lib/receipts.js';
 import { database } from './db.js';
 
 let initialized:Promise<unknown>|undefined;
@@ -13,10 +13,64 @@ async function ensureTable() {
   )`).catch(error=>{initialized=undefined;throw error;});
   await initialized;
 }
+type ImportRow={id:string;document:unknown;created_at?:unknown};
+interface ImportState { salesInEffect:number; totalInEffect:boolean; everWritten:boolean }
+/**
+ * 每份录入当前在实际数据里的生效情况：实际流水或当日总额里仍有数据来自这份录入才算生效。
+ * 留 2 秒余量，因为保存和写入可能几乎同时发生。
+ */
+async function importStates(sessionId:string,rows:ImportRow[]):Promise<Map<string,ImportState>> {
+  const result=new Map<string,ImportState>();
+  if(!rows.length)return result;
+  const sql=database();
+  const ids=rows.map(row=>String(row.id));
+  try {
+    const [sales,totals,previews]=await Promise.all([
+      sql.query(`SELECT t.import_id, COUNT(*)::int AS n FROM daily_sales_actual t JOIN sales_imports i ON i.id=t.import_id
+        WHERE i.session_id=$1 AND t.import_id = ANY($2::uuid[]) AND t.updated_at + interval '2 seconds' >= i.created_at GROUP BY t.import_id`,[sessionId,ids]),
+      sql.query(`SELECT t.import_id FROM sales_day_totals t JOIN sales_imports i ON i.id=t.import_id
+        WHERE i.session_id=$1 AND t.import_id = ANY($2::uuid[]) AND t.updated_at + interval '2 seconds' >= i.created_at`,[sessionId,ids]),
+      sql.query(`SELECT payload FROM write_previews WHERE session_id=$1 AND committed=true AND kind IN ('sales.upsert','day_total.upsert')`,[sessionId]),
+    ]) as [{import_id:string;n:number}[],{import_id:string}[],{payload?:{importId?:unknown}}[]];
+    const state=(id:string)=>{
+      let value=result.get(id);
+      if(!value){value={salesInEffect:0,totalInEffect:false,everWritten:false};result.set(id,value);}
+      return value;
+    };
+    for(const row of sales)state(String(row.import_id)).salesInEffect=Number(row.n);
+    for(const row of totals)state(String(row.import_id)).totalInEffect=true;
+    for(const id of previews.map(row=>String(row.payload?.importId??'')))if(id)state(id).everWritten=true;
+  } catch { /* 写入相关的表尚未迁移：全部按“已保存，未写入”处理 */ }
+  return result;
+}
+/** 按实际数据判定入账状态：内容全部生效才是已写入；写入过但已不生效是已撤销或需修正。 */
+function statusOf(expected:{total:boolean;sales:number},state?:ImportState):ImportStatus {
+  const salesIn=(state?.salesInEffect??0)>=expected.sales;
+  const totalIn=!expected.total||(state?.totalInEffect??false);
+  const touched=Boolean(state&&(state.everWritten||state.salesInEffect>0||state.totalInEffect));
+  if((expected.total||expected.sales>0)&&salesIn&&totalIn)return 'written';
+  return touched?'stale':'saved';
+}
+/** 这份录入的内容是否全部写入、并且仍在实际数据里生效；用于拦截重复写入。 */
+export async function importFullyWritten(sessionId:string,importId:string):Promise<boolean> {
+  let rows:ImportRow[]=[];
+  try { rows=await database().query('SELECT id, document FROM sales_imports WHERE session_id=$1 AND id=$2::uuid',[sessionId,importId]) as ImportRow[]; }
+  catch { return false; }
+  if(!rows.length)return false;
+  const states=await importStates(sessionId,rows);
+  return statusOf(expectedWrites(receiptSchema.parse(rows[0].document)),states.get(String(rows[0].id)))==='written';
+}
 export async function salesHistory(sessionId:string):Promise<SalesImport[]> {
   await ensureTable();
-  const rows=await database().query('SELECT * FROM sales_imports WHERE session_id=$1 ORDER BY created_at DESC LIMIT 100',[sessionId]);
-  return rows.map(row=>({id:row.id,sessionId:row.session_id,filename:row.filename,source:row.source,document:row.document,createdAt:row.created_at}));
+  const rows=await database().query('SELECT * FROM sales_imports WHERE session_id=$1 ORDER BY created_at DESC LIMIT 100',[sessionId]) as Record<string,unknown>[];
+  const states=await importStates(sessionId,rows as ImportRow[]);
+  return rows.map(row=>{
+    const document=row.document as ReceiptDocument;
+    return {
+      id:String(row.id),sessionId:String(row.session_id),filename:String(row.filename),source:String(row.source) as SalesImport['source'],
+      document,createdAt:row.created_at as string,status:statusOf(expectedWrites(document),states.get(String(row.id))),
+    };
+  });
 }
 export async function saveReceipt(options:{
   sessionId:string;document:ReceiptDocument;fingerprint:string;filename:string;source:'image'|'text';
@@ -29,12 +83,27 @@ export async function saveReceipt(options:{
   // A printed ticket number is stronger than the image hash: taking another photo must not count twice.
   const fingerprint=receiptNumber && document.scope==='receipt'?
     createHash('sha256').update(`${document.saleDate}|${document.merchant??''}|${receiptNumber}`).digest('hex'):options.fingerprint;
-  const rows=await database().query(`INSERT INTO sales_imports
+  const inserted=await database().query(`INSERT INTO sales_imports
     (id,session_id,fingerprint,filename,source,sale_date,scope,total_amount,document)
     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb)
     ON CONFLICT(session_id,fingerprint) DO NOTHING RETURNING id`,
     [randomUUID(),options.sessionId,fingerprint,options.filename,options.source,document.saleDate,document.scope,document.totalAmount,JSON.stringify(document)]);
-  return {duplicate:rows.length===0,records:await salesHistory(options.sessionId)};
+  let duplicate=false;
+  let revised=false;
+  let recordId=inserted[0]?.id ? String(inserted[0].id) : '';
+  if(!inserted.length) {
+    // 同一张单据再次保存：内容相同就不重复保存；内容改过就更新原记录，让它回到“未写入”并等待重新写入。
+    // created_at 重新计时：写入时间早于它的数据不再算这份录入的生效内容。
+    const existing=await database().query('SELECT id, document FROM sales_imports WHERE session_id=$1 AND fingerprint=$2',[options.sessionId,fingerprint]) as Record<string,unknown>[];
+    recordId=String(existing[0]?.id??'');
+    if(existing.length && !sameDocument(existing[0].document,document)) {
+      await database().query(`UPDATE sales_imports SET document=$3::jsonb, filename=$4, source=$5, sale_date=$6, scope=$7, total_amount=$8, created_at=now()
+        WHERE session_id=$1 AND fingerprint=$2`,
+        [options.sessionId,fingerprint,JSON.stringify(document),options.filename,options.source,document.saleDate,document.scope,document.totalAmount]);
+      revised=true;
+    } else duplicate=true;
+  }
+  return {duplicate,revised,importId:recordId,records:await salesHistory(options.sessionId)};
 }
 export async function extractReceipt(options:{image?:string;text?:string}) {
   if(!process.env.DEEPSEEK_API_KEY)throw new Error('识别服务尚未配置');

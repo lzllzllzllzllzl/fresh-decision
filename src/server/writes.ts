@@ -2,6 +2,7 @@ import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import { database } from './db.js';
 import { existingColumns } from './tables.js';
+import { importFullyWritten } from './receipts.js';
 import { configFieldLabel, summarizeWrite, validateCandidateUnits, validateConfigChanges, validateConfigInsert } from '../lib/writeLogic.js';
 import type { WriteDiffRow, WriteKind, WritePreview } from '../lib/writeTypes.js';
 
@@ -63,6 +64,11 @@ export async function previewWrite(input: z.infer<typeof writePreviewSchema>): P
   const sql = database();
   const rows: WriteDiffRow[] = [];
   const warnings: string[] = [];
+  // 同一份销售录入已经全部写入、之后也没有改过时，不再生成写入预览，避免重复写入。
+  if ((input.kind === 'sales.upsert' || input.kind === 'day_total.upsert') && input.payload.importId
+      && await importFullyWritten(input.sessionId, input.payload.importId)) {
+    throw new Error('这份销售录入已经写入实际流水，没有重复写入；要修改请先撤销上一次写入，或修改录入后重新保存');
+  }
   if (input.kind === 'sales.upsert') {
     const payload = input.payload;
     for (const row of payload.rows) {
@@ -166,7 +172,7 @@ export async function commitWrite(input: { previewId: string; sessionId: string;
     queries.push(sql.query(
       `INSERT INTO sales_day_totals (sale_date, total_amount, source, import_id, note, updated_at)
        VALUES ($1,$2,$3,$4,$5,now())
-       ON CONFLICT (sale_date) DO UPDATE SET total_amount=EXCLUDED.total_amount, source=EXCLUDED.source, note=EXCLUDED.note, updated_at=now()`,
+       ON CONFLICT (sale_date) DO UPDATE SET total_amount=EXCLUDED.total_amount, source=EXCLUDED.source, import_id=EXCLUDED.import_id, note=EXCLUDED.note, updated_at=now()`,
       [payload.date, payload.totalAmount, payload.source ?? 'manual', payload.importId ?? null, payload.note ?? null],
     ));
     queries.push(sql.query(
@@ -236,7 +242,27 @@ export async function undoWrite(input: { auditId: string; sessionId: string; tok
   const sql = database();
   const audit = (await sql.query('SELECT * FROM write_audit WHERE id=$1 AND session_id=$2', [input.auditId, input.sessionId]))[0] as Record<string, unknown> | undefined;
   if (!audit) throw new Error('审计记录不存在');
-  if (audit.kind !== 'sales.upsert') throw new Error('当前只支持撤销销售流水');
+  // 当日总额：写入前没有记录就删掉这一行，否则恢复成写入前的金额。
+  if (audit.kind === 'day_total.upsert') {
+    const saleDate = String(audit.record_id ?? '');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(saleDate)) throw new Error('审计记录缺少日期');
+    const before = audit.before as { totalAmount?: number | null } | null;
+    if (!before || before.totalAmount === null || before.totalAmount === undefined) {
+      await sql.query('DELETE FROM sales_day_totals WHERE sale_date=$1', [saleDate]);
+    } else {
+      await sql.query(
+        `UPDATE sales_day_totals SET total_amount=$2, source='undo', import_id=NULL, note='撤销写入', updated_at=now() WHERE sale_date=$1`,
+        [saleDate, before.totalAmount],
+      );
+    }
+    await sql.query(
+      `INSERT INTO write_audit (id, session_id, source, kind, table_name, record_id, before, after)
+       VALUES ($1,$2,'undo','day_total.upsert','sales_day_totals',$3,$4::jsonb,$5::jsonb)`,
+      [randomUUID(), input.sessionId, saleDate, JSON.stringify(audit.after ?? null), JSON.stringify(before)],
+    );
+    return { ok: true };
+  }
+  if (audit.kind !== 'sales.upsert') throw new Error('当前只支持撤销销售流水和当日总额');
   const before = audit.before as { quantity?: number; price?: number; source?: string } | null;
   const [productId, saleDate] = String(audit.record_id ?? '').split('|');
   if (!productId || !saleDate) throw new Error('审计记录缺少商品或日期');
@@ -246,7 +272,7 @@ export async function undoWrite(input: { auditId: string; sessionId: string; tok
     await sql.query(
       `INSERT INTO daily_sales_actual (id, product_id, sale_date, quantity, price, source, note, updated_at)
        VALUES ($1,$2,$3,$4,$5,'undo','撤销写入',now())
-       ON CONFLICT (product_id, sale_date) DO UPDATE SET quantity=EXCLUDED.quantity, price=EXCLUDED.price, source='undo', updated_at=now()`,
+       ON CONFLICT (product_id, sale_date) DO UPDATE SET quantity=EXCLUDED.quantity, price=EXCLUDED.price, source='undo', import_id=NULL, updated_at=now()`,
       [randomUUID(), productId, saleDate, before.quantity ?? 0, before.price ?? 0],
     );
   }

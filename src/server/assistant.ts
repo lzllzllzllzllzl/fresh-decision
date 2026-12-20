@@ -11,7 +11,7 @@ import { decideDailyPlan } from './decision.js';
 import { answerService, planPromotion, recommendAssortment, staticChainConfig, suggestAcquisition, type ChainConfig } from '../lib/chain.js';
 import { executionHistory, readChainData } from './db.js';
 import { salesHistory } from './receipts.js';
-import { summarizeImports } from '../lib/receipts.js';
+import { importStatusLabels, importStatusOf, summarizeImports } from '../lib/receipts.js';
 
 const productSchema = z.object({ product: z.string().max(40).optional() });
 const planSchema = z.object({ budget: z.number().min(0).max(100000).optional(),demandLevel:z.enum(['low','base','high']).optional(),applyToDashboard:z.boolean().optional() });
@@ -38,7 +38,7 @@ const tools = [
   { name: 'forecast_demand', description: '查次日需求低/基准/高区间及样本量，包含确认订单。', properties: { product: { type: 'string' }, date: { type: 'string' } } },
   { name: 'compare_daily_plans', description: '联合比较三种方案，返回今日批次价格、预计销售和次日补货量；一切金额数量以此为准。检验明日散客下降/上升可选low/high，确认订单不变。applyToDashboard=true仅在店主明确要求按新预算/需求情景重算时使用；假设比较设false，不改变卡片。', properties: { budget: { type: 'number', minimum: 0, maximum: 100000 },demandLevel:{type:'string',enum:['low','base','high']},applyToDashboard:{type:'boolean'} } },
   { name: 'get_execution_history', description: '查本会话实际采用过的方案和经营回填，含实际执行动作和外部因素记录。', properties: {} },
-  { name: 'get_uploaded_sales', description: '查店主本会话上传并确认的售货单与全天销售汇总，区分实际录入与系统预测。汇总优先，不重复加售货单。单据可能只覆盖部分销售；无单品明细不能推断单品销量，重量单位不得当盒数。', properties: {} },
+  { name: 'get_uploaded_sales', description: '查店主本会话保存的售货单与全天销售汇总，和系统预测分开。每条记录带 status：saved 只是录入记录、还没写入实际流水；written 已写入实际流水或当日总额；stale 写入过但已撤销、被覆盖或改过，需重新写入。汇总优先，不重复加售货单。单据可能只覆盖部分销售；无单品明细不能推断单品销量，重量单位不得当盒数。', properties: {} },
   { name: 'choose_daily_plan', description: 'AI 经营决策：引擎先算出 27 种做法（让价力度 × 明日缓冲 × 需求情景）的销售额、毛利、到期余货、采购额和缺货风险，由你在其中做取舍，返回选中的三个杠杆、理由、要观察的事和今天的执行动作。店主问“今天怎么卖、明天进多少、帮我定方案、该怎么定价”时调用；默认把选择应用到看板的两张决策卡，只想比较、不改看板时传 applyToDashboard=false。店主明确指定了做法（如“按优先去库存”）时不要调用，改用 compare_daily_plans。', properties: { budget: { type: 'number', minimum: 0, maximum: 100000 }, demandLevel: { type: 'string', enum: ['low','base','high'] }, goal: { type: 'string', description: '店主在对话里表达的目标，比如“这周想清库存”“明天少进点”；没有就不传' }, applyToDashboard: { type: 'boolean' } } },
   { name: 'recommend_assortment', description: '选品：按毛利、同品类趋势、货架期和损耗风险，推荐下一批试销品类与试销量；没有销售历史的候选标为试销。', properties: { budget: { type: 'number', minimum: 0, maximum: 100000 }, category: { type: 'string' }, limit: { type: 'integer', minimum: 1, maximum: 12 } } },
   { name: 'plan_promotion', description: '投放：把预算分配到社区团购、朋友圈、店内试吃、会员召回，返回触达、预估订单、收入、毛利和 ROI；参数是估算规则，不会自动投放。', properties: { budget: { type: 'number', minimum: 0, maximum: 100000 }, objective: { type: 'string', enum: ['traffic','revenue','clearance'] } } },
@@ -68,7 +68,7 @@ export async function runAssistant(options: {
 全链路问题路由：选品、新品、进什么品类，调用 recommend_assortment；投放、推广、广告，调用 plan_promotion；获客、客流、拉新，调用 suggest_acquisition；客服、售后、退换、赔付，调用 answer_service。这四类数字只引用工具结果并说明是估算；不自动投放、不承诺退款，涉及食品安全升级店主。定价补货仍必须调用 compare_daily_plans。
 拿主意的问题走 AI 经营决策：店主问“今天怎么卖、明天进多少、帮我定方案、该怎么定价”时，调用 choose_daily_plan，由它在引擎算出的 27 种做法里做取舍；它默认会把选中的让价力度、明日缓冲和需求情景应用到看板的两张决策卡。回答时说明它选了什么、为什么（引用它给的数字）、要观察什么，不要替它另选一套。店主只想比较、不想改看板时传 applyToDashboard=false。店主在对话里表达过目标（清库存、少进货、保毛利等）时通过 goal 传入。店主明确说了做法时不要调用它，改用 compare_daily_plans。
 写入必须先提议：如果店主想记录销售、库存、订单或修改配置，调用 propose_sales_entry 等工具生成结构化提案；提案只包含要写入的内容，不直接写数据库，必须由店主在页面上确认后才提交。没有确认前不要声称已经保存。
-如果问题涉及上传销售单、今天实际销售额或识别结果，先调用 get_uploaded_sales。这些是店主确认的实际录入，库存与历史预测为系统估算；只有单张单据时金额可能未覆盖全天，不能把它当全天结果。只录入总额不能拆出商品销量；斤、公斤等单位不能当盒。上传记录不会自动扣减上午批次库存，也不会覆盖历史销量，请明确缺口；可在明确新的需求假设后调用方案工具对比。
+如果问题涉及上传销售单、今天实际销售额或识别结果，先调用 get_uploaded_sales。这些是店主确认的销售录入记录，以每条的 status 为准：只有 written 的记录已经写入实际流水或当日总额，saved 只是录入记录、还没被预测和数据底表使用，stale 需要重新写入；不要把未写入的金额说成已经生效。库存与历史预测为系统估算；只有单张单据时金额可能未覆盖全天，不能把它当全天结果。只录入总额不能拆出商品销量；斤、公斤等单位不能当盒。上传记录不会自动扣减上午批次库存，也不会覆盖历史销量，请明确缺口；可在明确新的需求假设后调用方案工具对比。
 每次实质经营建议先调用有关工具；给定价或补货建议必须调用 compare_daily_plans。不得自行推导新的采购数量或用需求减余货的心算代替工具；要考察散客减少或增加，调用 compare_daily_plans 并指定 demandLevel=low/high，引用其数量。店主明确要求按低情景/新预算重算时 applyToDashboard=true；只做假设比较时 applyToDashboard=false。若只是回填当天雨情，先说明这不证明明天仍下雨，保留当前需求情景并询问是否考察低情景。收入变化与天气同日出现不证明因果，不能称天气为“主因”，只能说“可能有关，需要更多数据”。历史记录中的采购量是上次动作；当前建议必须按本轮快照重算，尤其要区分新增订单后的数量。回答约200字以内，先结论再证据和动作。工具不能执行采购或自动改价，只有店主确认才能记录采用的方案。
 ${options.summary ? '现在生成每日看板摘要：必须调用 compare_daily_plans；最终只返回JSON对象 {"headline":"20字内今天先处理什么","reason":"100字内具体价格与明日补货解释","watch":"60字内不确定性或应观察的事"}，不含markdown。' : ''}`;
   const messages: ModelMessage[] = [{ role: 'system', content: system }, ...options.messages.slice(-10)];
@@ -138,7 +138,7 @@ ${options.summary ? '现在生成每日看板摘要：必须调用 compare_daily
             }
             case 'get_uploaded_sales': {
               const records=await salesHistory(sessionId);
-              result={today:summarizeImports(records,snapshot.store.date),records:records.map(r=>({...r,document:{...r.document,rawText:undefined}})),limitations:['实际录入与系统预测分开保存','单张售货单不代表全天','不同销售单位不能直接相加','没有批次信息，不自动扣减批次库存']};
+              result={today:summarizeImports(records,snapshot.store.date),records:records.map(r=>({...r,statusLabel:importStatusLabels[importStatusOf(r)],document:{...r.document,rawText:undefined}})),limitations:['这些是销售录入记录，和系统预测分开保存；只有 status=written 的记录已进入实际流水或当日总额，saved 和 stale 的金额还没被预测和数据底表使用','单张售货单不代表全天','不同销售单位不能直接相加','没有批次信息，不自动扣减批次库存','单品预测只用营业日之前的流水，当天写入的流水明天才参与']};
               break;
             }
             case 'choose_daily_plan': {

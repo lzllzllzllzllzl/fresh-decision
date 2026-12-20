@@ -233,7 +233,7 @@ export default function DataWorkspace({ sessionId, onConfigChanged, onNeedToken,
       <div className="data-write-paths">
         <button className="data-write-path" onClick={() => onGoSales?.()}>
           <span className="data-write-icon"><ScanLine size={17} /></span>
-          <span><strong>录销售流水</strong><small>上传售货单或手动录入，保存后写入实际流水，预测改用这份的数据</small></span>
+          <span><strong>录销售流水</strong><small>上传售货单或手动填写，保存后预览并写入实际流水；当天的流水明天起参与单品预测</small></span>
           <ArrowRight size={15} />
         </button>
         <button className="data-write-path" onClick={() => onAsk?.('今天蓝莓卖了10盒，车厘子卖了2盒单价60元，帮我记下来')}>

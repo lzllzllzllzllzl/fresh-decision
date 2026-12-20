@@ -112,3 +112,20 @@
   .upload-steps { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; }
   .upload-steps i { display: none; }
 }
+
+/* 销售录入的入账状态标签：草稿 / 已保存未写入 / 已写入 / 已撤销或需修正 */
+.sales-status { display: inline-flex; align-items: center; flex-shrink: 0; font-size: 10px; line-height: 1.4; padding: 3px 8px; border-radius: 10px; white-space: nowrap; border: 1px solid transparent; }
+.sales-status.is-draft { color: #7a6a4f; background: #f1e9d8; border-color: #e2d3b4; }
+.sales-status.is-saved { color: #5f6f8f; background: #e8ecf3; border-color: #cfd7e6; }
+.sales-status.is-written { color: #3f6a3a; background: #e2eedb; border-color: #c2d9b8; }
+.sales-status.is-stale { color: #9a6238; background: #f5e6d8; border-color: #e6c9ad; }
+.sales-record summary > .sales-status { margin-left: 12px; }
+.sales-record-note { margin-top: 6px; color: #8a9182; }
+.sales-record-edit { display: inline-flex; align-items: center; gap: 5px; margin-top: 9px; font-size: 10.5px; color: #3f4a3b; background: #fffdf6; border: 1px solid #cfc7b5; border-radius: 4px; padding: 6px 10px; cursor: pointer; }
+.sales-record-edit:hover { filter: brightness(.97); }
+.sales-write-effect { color: #3f4a3b; background: #fffdf6; border: 1px solid #e6ddcb; border-radius: 4px; padding: 8px 10px; }
+.sales-success.is-warn { background: #f5e6d8; color: #8a5326; }
+@media (max-width: 620px) {
+  .sales-record summary { flex-wrap: wrap; row-gap: 8px; }
+  .sales-record summary > b { margin-left: 0; }
+}

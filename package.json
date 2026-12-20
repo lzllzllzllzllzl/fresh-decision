@@ -10,6 +10,7 @@
     "preview": "vite preview --host 127.0.0.1",
     "seed": "tsx scripts/seed.ts",
     "test": "tsx --test tests/*.test.ts",
+    "verify:ledger": "node --env-file-if-exists=.env.runtime.local --import tsx scripts/verify-ledger.ts",
     "test:server": "tsc -p tsconfig.server.json && node --env-file-if-exists=.env.local scripts/verify-compiled.mjs"
   },
   "engines": {

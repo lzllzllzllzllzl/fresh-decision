@@ -113,11 +113,15 @@ GitHub Pages 镜像由 `.github/workflows/deploy-pages.yml` 在每次推送到 `
 
 `POST /api/sales` 的 `extract` 动作将压缩后的图片或销售文本发送到 DeepSeek Flash；使用官方图像输入与 JSON 输出格式。提取销售日期、单号、商品名称、原单位、数量、单价和实收金额，缺失字段保持空值。识别成功仅生成待核对结果。
 
-店主可以修改结果；`save` 动作先验证日期、金额与明细，再写入 Neon 的 `sales_imports` 表。该表保存会话 ID、来源、文件名、日期、记录范围、总额及结构化 JSON；图片不写入数据库。相同单号、店名、日期构成防重键，没有单号则按原输入指纹防重。
+店主可以修改结果；`save` 动作先验证日期、金额与明细，再写入 Neon 的 `sales_imports` 表。该表保存会话 ID、来源、文件名、日期、记录范围、总额及结构化 JSON；图片不写入数据库。相同单号、店名、日期构成防重键，没有单号则按原输入指纹防重。同一份输入再次保存时按内容判断（`sameDocument`，不看键的顺序）：内容不变不重复保存；内容改过就更新原记录并让 `created_at` 重新计时，已经写入过的录入因此回到“需修正”，等待重新写入。返回值带 `importId`，页面用它认出服务端保存的那一条。
 
 单张售货单属于部分销售记录，全天汇总属于当天收入总额。当天有汇总时采用最新汇总，不再累加售货单。没有商品明细不拆出销量；斤、公斤等原单位不能直接当盒，规格不明时暂不关联店内商品。
 
-保存后进入第 4 步“写入实际流水”：`buildSalesRows()` 只把关联了店内商品、单位为盒、数量和单价齐全的明细映射成流水行，全天汇总另写当日总额；先 `preview` 看种子 → 实际的前后值，再 `commit` 落库（见第 10 节）。实际流水写进 `daily_sales_actual`，覆盖同一天同一商品的种子数据参与预测；录入记录本身仍只保存在 `sales_imports`。首页显示实际录入金额，模型通过 `get_uploaded_sales` 读取后对照系统建议；不凭一张小票扣减上午批次库存，也不把只有总额的收入拆成单品需求。每个会话的录入记录相互隔离。
+保存（第 3 步）后进入第 4 步“写入实际流水”：`buildSalesRows()` 只把关联了店内商品、单位为盒、数量和单价齐全的明细映射成流水行，全天汇总另写当日总额；先 `preview` 看种子 → 实际的前后值，再 `commit` 落库（见第 10 节）。实际流水写进 `daily_sales_actual`，覆盖同一天同一商品的种子数据参与预测；录入记录本身仍只保存在 `sales_imports`。首页“今日销售录入”卡显示录入金额和入账情况，模型通过 `get_uploaded_sales` 读取后对照系统建议；不凭一张小票扣减上午批次库存，也不把只有总额的收入拆成单品需求。每个会话的录入记录相互隔离。
+
+销售录入有四种状态，页面、接口和助手统一用这四个名字：**待核对草稿**（只在浏览器里）、**已保存，未写入**（只是录入记录，预测输入不变）、**已写入实际流水**、**已撤销或需修正**。状态不单独存储，`GET /api/sales` 每次按实际数据判定（`src/server/receipts.ts` 的 `importStates`）：`expectedWrites()` 用与写入计划相同的规则算出这份录入会写什么（当日总额、几个商品的流水），实际流水和当日总额里这些内容都仍指向这份录入才算“已写入”；写入过（有已提交的预览）但已不生效，或者写入之后又改过，就是“需修正”。录入的 `created_at` 晚于流水的 `updated_at` 即视为写入后改过，比较时留 2 秒余量。写入相关的表不存在时全部按“已保存，未写入”处理。
+
+对预测的影响只有三条规则，写在 `src/lib/receipts.ts` 的 `writeEffect()`，写入面板的“写入后”说明和写入成功的提示用同一句话：单品预测只用营业日之前的流水（`forecastDemand` 的 `sale.date < store.date`），当天的流水明天才参与；当日总额只用于复盘和数据底表；写入不扣减批次库存。
 
 ## 9. 数据底表与配置编辑
 
@@ -127,9 +131,9 @@ GitHub Pages 镜像由 `.github/workflows/deploy-pages.yml` 在每次推送到 `
 
 所有写业务表的操作走同一个入口 `api/writes.ts`，实现集中在 `src/server/writes.ts`：
 
-- `POST /api/writes/preview`：`{kind, payload, sessionId}`。服务端用 zod 校验，计算 before/after diff 和提示，存入 `write_previews`，返回 `{previewId, kind, summary, rows, warnings}`。不需要口令。
+- `POST /api/writes/preview`：`{kind, payload, sessionId}`。服务端用 zod 校验，计算 before/after diff 和提示，存入 `write_previews`，返回 `{previewId, kind, summary, rows, warnings}`。不需要口令。payload 带 `importId` 的销售流水和当日总额，如果这份录入已经全部写入、之后也没有改过，返回 409，不生成重复写入的预览。
 - `POST /api/writes/commit`：`{previewId, sessionId}` + 请求头 `X-Store-Token`。校验口令（`timingSafeEqual`）、预览属于当前会话、未提交过、未过期；在一个事务里写业务表、`write_audit` 并标记预览已提交。口令错误返回 403，其余冲突返回 409。
-- `POST /api/writes/undo`：`{auditId, sessionId}` + 口令。只支持销售流水：写入前是种子或空就删掉实际行，否则恢复到之前的实际值；撤销本身也记一条 `source='undo'` 的审计。
+- `POST /api/writes/undo`：`{auditId, sessionId}` + 口令。支持销售流水和当日总额：写入前是种子或空就删掉实际行，否则恢复到写入前的实际值；撤销本身也记一条 `source='undo'` 的审计。页面按后写先撤的顺序逐条撤销，中途失败时重试只处理剩下的。撤销只恢复数字，不恢复上一份录入的关联。
 
 本轮支持的 `kind`：
 
