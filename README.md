@@ -8,14 +8,14 @@ GitHub 私有仓库：https://github.com/lzllzllzllzllzl/fresh-decision
 
 ## 全链路覆盖
 
-| 节点 | 回答的问题 | 主要工具 | 状态 |
+| 节点 | 回答的问题 | 主要工具 | 数字来源 |
 |---|---|---|---|
-| 选品 | 下一批进什么品类、试销多少？ | `recommend_assortment` | 本次新增 |
-| 投放 | 预算怎么分配到团购、朋友圈、试吃、召回？ | `plan_promotion` | 本次新增 |
-| 获客 | 客流高峰在什么时候、新客和召回怎么做？ | `suggest_acquisition` | 本次新增 |
-| 客服 | 退换、坏果赔付、储存、配送怎么答？ | `answer_service` | 本次新增 |
-| 交易 | 今天各批次报什么价？ | `choose_daily_plan`（AI 决策）、`compare_daily_plans`（对比） | AI 决策 |
-| 库存 | 明天各品类进多少？ | `choose_daily_plan`（AI 决策）、`compare_daily_plans`（对比） | AI 决策 |
+| 选品 | 下一批进什么品类、试销多少？ | `recommend_assortment` | 确定性计算 |
+| 投放 | 预算怎么分配到团购、朋友圈、试吃、召回？ | `plan_promotion` | 确定性计算 |
+| 获客 | 历史销量较高的日子在什么时候、新客和召回怎么做？ | `suggest_acquisition` | 确定性计算 |
+| 客服 | 退换、坏果赔付、储存、配送怎么答？ | `answer_service` | 门店政策原文 |
+| 交易 | 今天各批次报什么价？ | `choose_daily_plan`（AI 决策）、`compare_daily_plans`（对比） | 确定性计算 + AI 取舍 |
+| 库存 | 明天各品类进多少？ | `choose_daily_plan`（AI 决策）、`compare_daily_plans`（对比） | 确定性计算 + AI 取舍 |
 
 选品候选、投放渠道、客群、客服政策从 Neon 的 `catalog_candidates`、`promotion_channels`、`customer_segments`、`service_policies` 读取；数据库不可用时回退到代码内的静态配置。四张卡都能直接问右侧助手，助手会调用对应工具并展示参数与结果。
 

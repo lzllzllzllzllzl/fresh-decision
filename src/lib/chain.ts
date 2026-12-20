@@ -123,26 +123,75 @@ export function summarizeSelection(rows: SelectionRow[], limit = 3): string {
   return rows.slice(0, limit).map(row => `${row.name} ${row.suggestedTrial} ${row.unit}`).join('、');
 }
 
+/** 订单类型：零售单是一位顾客一单；团购大单是一个订单向多位顾客履约，客单价高、数量大。两类订单的收入不直接相加。 */
+export type OrderType = 'retail' | 'group';
+
 export interface PromotionRow {
   channelId: string;
   name: string;
+  /** 购买的份数和每份的单位，例如 3 千次曝光。 */
+  units: number;
+  unit: string;
+  orderType: OrderType;
+  orderTypeLabel: string;
+  /** 客单价来自哪个客群（配置表），以及每单客单价、每单毛利。 */
+  ticketSource: string;
+  avgTicket: number;
+  marginRatio: number;
+  marginPerOrder: number;
   spend: number;
   reach: number;
   orders: number;
   revenue: number;
   grossProfit: number;
+  /** 扣除投放费后的净收益 = 毛利 − 投放费。 */
+  netReturn: number;
+  /** 三种口径是三个不同的数：收入÷投放费、毛利÷投放费、净收益÷投放费。 */
+  revenuePerSpend: number;
+  grossPerSpend: number;
+  netPerSpend: number;
+  /** 与 netPerSpend 相同，保留旧名字兼容已有调用。 */
   roi: number;
+  /** 为什么排进方案；净收益为负时写明保留的原因。 */
+  reason: string;
+}
+
+/** 按订单类型分开的汇总。两类订单客单价和履约方式不同，不合并成一个收入数。 */
+export interface PromotionTotals {
+  orderType: OrderType;
+  label: string;
+  rows: number;
+  orders: number;
+  spend: number;
+  revenue: number;
+  grossProfit: number;
+  netReturn: number;
+  revenuePerSpend: number;
+  grossPerSpend: number;
+  netPerSpend: number;
 }
 
 export interface PromotionPlan {
+  /** 预算上限。 */
   budget: number;
   objective: PromotionObjective;
+  objectiveLabel: string;
   rows: PromotionRow[];
+  /** 已分配 = 各行花费之和；未使用 = 上限 − 已分配。没花完不是失败，原因见 unspentReason。 */
+  allocated: number;
+  unspent: number;
+  unspentReason: string;
+  byOrderType: PromotionTotals[];
   totalReach: number;
-  totalOrders: number;
-  totalRevenue: number;
-  totalGrossProfit: number;
-  blendedRoi: number;
+  /** 没排进方案的渠道和原因。 */
+  excluded: { name: string; reason: string }[];
+  rankingMetric: string;
+  /** 估算周期。 */
+  period: string;
+  /** 口径和主要假设。 */
+  assumptions: string[];
+  /** 近 7 天日均销售额，用来对照大额估算是否离谱。 */
+  dailyRevenueReference: number | null;
   warnings: string[];
   recommendation: string;
 }
@@ -155,17 +204,30 @@ export interface AcquisitionAction {
   cost: number;
   estimatedReach: number;
   estimatedConversions: number;
+  /** 成交按这个客群在配置里的客单价计；这是一次动作的估算。 */
+  avgTicket: number;
+  orderType: OrderType;
+  orderTypeLabel: string;
   estimatedRevenue: number;
+  /** 和投放卡里对应渠道的关系：是同一场活动，还是同一渠道的另一种活动。 */
+  relation: string;
+  /** 上面这句的短标签，放在表格单元格里；完整说明在表格下方。 */
+  relationShort: string;
   reason: string;
 }
 
 export interface AcquisitionPlan {
+  /** 历史销量较高日：把日销量按星期取平均后最高的两天。这是销量，不是客流。 */
   peakDays: { day: string; index: number; average: number }[];
+  peakDaysBasis: string;
   /** 销量合计的单位：在售商品单位一致时用该单位，否则用“件”。 */
   quantityUnit: string;
-  peakHours: string[];
+  /** 经验时段：没有小时级数据，只是经验建议，需要实测。 */
+  experienceHours: string[];
+  hoursBasis: string;
   segments: CustomerSegment[];
   actions: AcquisitionAction[];
+  period: string;
   warnings: string[];
   recommendation: string;
 }
@@ -352,72 +414,36 @@ export function recommendAssortment(snapshot: Snapshot, config: ChainConfig = st
   };
 }
 
+const weekdayNames = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
 const objectiveMix: Record<PromotionObjective, Record<string, number>> = {
   traffic: { 'group-buy': 0.3, moments: 0.4, tasting: 0.2, sms: 0.1 },
   revenue: { 'group-buy': 0.4, moments: 0.25, tasting: 0.2, sms: 0.15 },
   clearance: { 'group-buy': 0.5, moments: 0.2, tasting: 0.15, sms: 0.15 },
 };
-
-export function planPromotion(snapshot: Snapshot, config: ChainConfig = staticChainConfig(), options: { budget?: number; objective?: PromotionObjective } = {}): PromotionPlan {
-  const budget = Math.max(0, Math.min(100000, options.budget ?? 300));
-  const objective = options.objective ?? 'revenue';
-  const avgTicket = average(snapshot.products.map(product => product.referencePrice));
-  const avgMargin = average(snapshot.products.map(product => product.referencePrice - product.purchasePrice));
-  const mix = objectiveMix[objective];
-  const candidates: { row: PromotionRow; share: number }[] = [];
-
-  for (const channel of config.promotionChannels) {
-    const share = mix[channel.id] ?? 0;
-    if (!share) continue;
-    let spend = money(budget * share);
-    if (spend < channel.minBudget) {
-      if (budget < channel.minBudget) continue;
-      spend = channel.minBudget;
-    }
-    const units = Math.max(1, Math.floor(spend / channel.unitCost));
-    spend = money(units * channel.unitCost);
-    const reach = units * channel.reachPerUnit;
-    const orders = Math.round(reach * channel.conversionRate);
-    const revenue = money(orders * avgTicket);
-    const grossProfit = money(orders * avgMargin);
-    candidates.push({
-      share,
-      row: { channelId: channel.id, name: channel.name, spend, reach, orders, revenue, grossProfit, roi: spend ? Math.round(((grossProfit - spend) / spend) * 100) / 100 : 0 },
-    });
-  }
-
-  // 按目标占比从高到低装入预算；装不下的渠道直接不投，避免合计超过预算。
-  const rows: PromotionRow[] = [];
-  let allocated = 0;
-  for (const item of candidates.sort((a, b) => b.share - a.share)) {
-    if (allocated + item.row.spend > budget + 0.001) continue;
-    rows.push(item.row);
-    allocated = money(allocated + item.row.spend);
-  }
-
-  const totalReach = rows.reduce((sum, row) => sum + row.reach, 0);
-  const totalOrders = rows.reduce((sum, row) => sum + row.orders, 0);
-  const totalRevenue = money(rows.reduce((sum, row) => sum + row.revenue, 0));
-  const totalGrossProfit = money(rows.reduce((sum, row) => sum + row.grossProfit, 0));
-  const totalSpend = money(rows.reduce((sum, row) => sum + row.spend, 0));
-  const blendedRoi = totalSpend ? Math.round(((totalGrossProfit - totalSpend) / totalSpend) * 100) / 100 : 0;
-  const warnings = ['渠道转化率、客单价和毛利是估算参数，没有真实投放数据。', '投放不会自动执行，需要店主确认后手动下单。'];
-  const top = [...rows].sort((a, b) => b.spend - a.spend).slice(0, 2).map(row => row.name).join(' + ');
-  return {
-    budget, objective, rows, totalReach, totalOrders, totalRevenue, totalGrossProfit, blendedRoi, warnings,
-    recommendation: rows.length ? `优先投 ${top}；临期蓝莓走团购，试吃放在周末。` : '预算低于渠道最小起投，建议先做店内试吃或会员召回。',
-  };
-}
-
-const weekdayNames = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
-const acquisitionActions: Record<string, { action: string; channel: string; cost: number; reach: number; conversion: number; reason: string }> = {
-  new: { action: '新客首单券', channel: '朋友圈 + 社群', cost: 120, reach: 800, conversion: 0.03, reason: '周边 3 公里新客，首单低门槛' },
-  returning: { action: '30 天未复购召回', channel: '会员短信', cost: 25, reach: 85, conversion: 0.06, reason: '老客召回成本低于拉新' },
-  group: { action: '临期蓝莓团购专场', channel: '社区团购', cost: 80, reach: 120, conversion: 0.08, reason: '团购走量，优先消化临期批次' },
-  family: { action: '周末家庭试吃', channel: '店内试吃', cost: 120, reach: 60, conversion: 0.18, reason: '周末家庭客客单高' },
+const objectiveLabels: Record<PromotionObjective, string> = { traffic: '拉客流', revenue: '做收入', clearance: '清临期' };
+const orderTypeLabels: Record<OrderType, string> = { retail: '零售单', group: '团购大单' };
+/**
+ * 渠道主要触达的客群和订单类型。订单按该客群在客群配置里的客单价计；获客卡里同一场活动也用同一个客单价，
+ * 两张卡对同一场活动才给出相同的数字。不在这里的渠道按零售单、用在售商品的平均客单价。
+ */
+const channelProfile: Record<string, { segmentId: string; orderType: OrderType }> = {
+  'group-buy': { segmentId: 'group', orderType: 'group' },
+  moments: { segmentId: 'new', orderType: 'retail' },
+  tasting: { segmentId: 'family', orderType: 'retail' },
+  sms: { segmentId: 'returning', orderType: 'retail' },
 };
+/** 投放估算的周期：每份投放（一场、千次曝光、百条）各自带来一批订单，不按天摊薄。 */
+export const PROMOTION_PERIOD = '单次投放，按购买的份数累计';
+/** 获客估算的周期：每个动作做一次。 */
+export const ACQUISITION_PERIOD = '每个动作一次';
+/** 经验时段：没有小时级数据，只是经验建议。 */
+const experienceHours = ['17:00–19:00', '07:00–09:00', '11:00–13:00'];
+const ratio = (value: number, base: number) => base ? Math.round((value / base) * 100) / 100 : 0;
+const productName = (snapshot: Snapshot, productId: string) => snapshot.products.find(product => product.id === productId)?.name ?? productId;
+const unitOf = (snapshot: Snapshot, productId: string) => snapshot.products.find(product => product.id === productId)?.unit || '件';
 
-export function suggestAcquisition(snapshot: Snapshot, config: ChainConfig = staticChainConfig(), options: { segment?: string } = {}): AcquisitionPlan {
+/** 历史销量较高日：把日销量按星期取平均，取最高的两天。这是销量，不是客流。 */
+function peakSalesDays(snapshot: Snapshot) {
   const byWeekday = Array.from({ length: 7 }, () => [] as number[]);
   const counts = Array.from({ length: 7 }, () => 0);
   for (const sale of snapshot.sales) {
@@ -426,10 +452,191 @@ export function suggestAcquisition(snapshot: Snapshot, config: ChainConfig = sta
     byWeekday[day].push(sale.quantity);
     counts[day] += 1;
   }
-  const averages = byWeekday.map((values, day) => ({ day, average: Math.round(average(values)), samples: counts[day] }));
-  const peakDays = [...averages].filter(item => item.samples > 0).sort((a, b) => b.average - a.average).slice(0, 2)
+  return byWeekday
+    .map((values, day) => ({ day, average: Math.round(average(values)), samples: counts[day] }))
+    .filter(item => item.samples > 0)
+    .sort((a, b) => b.average - a.average)
+    .slice(0, 2)
     .map(item => ({ day: weekdayNames[item.day], index: item.day, average: item.average }));
-  const peakHours = ['17:00–19:00', '07:00–09:00', '11:00–13:00'];
+}
+
+/** 快到期的批次：今天或明天就是可售截止日。清临期的说法以它为依据，没有这样的批次就不提。 */
+function expiringBatches(snapshot: Snapshot) {
+  const today = Date.parse(`${snapshot.store.date}T00:00:00Z`);
+  const groups = new Map<string, { productId: string; quantity: number; daysLeft: number }>();
+  for (const batch of snapshot.batches) {
+    if (batch.quantity <= 0) continue;
+    const daysLeft = Math.round((Date.parse(`${batch.sellBy}T00:00:00Z`) - today) / 86400000);
+    if (daysLeft > 1) continue;
+    const current = groups.get(batch.productId);
+    if (current) current.quantity += batch.quantity;
+    else groups.set(batch.productId, { productId: batch.productId, quantity: batch.quantity, daysLeft });
+  }
+  return [...groups.values()];
+}
+const expiringText = (snapshot: Snapshot) => expiringBatches(snapshot)
+  .map(item => `${productName(snapshot, item.productId)} ${item.quantity} ${unitOf(snapshot, item.productId)}${item.daysLeft <= 0 ? '今天' : '明天'}到期`)
+  .join('、');
+
+/** 近 7 个营业日的日均销售额，用来对照大额估算是否离谱。 */
+function dailyRevenueReference(snapshot: Snapshot): number | null {
+  const dates = [...new Set(snapshot.sales.map(sale => sale.date))].filter(date => date < snapshot.store.date).sort().slice(-7);
+  if (!dates.length) return null;
+  return money(average(dates.map(date => snapshot.sales.filter(sale => sale.date === date).reduce((sum, sale) => sum + sale.quantity * sale.price, 0))));
+}
+
+/** 两种订单各自汇总：花费、收入、毛利、净收益只在同一类订单内相加。 */
+function totalsByOrderType(rows: PromotionRow[]): PromotionTotals[] {
+  return (['group', 'retail'] as OrderType[]).flatMap(orderType => {
+    const part = rows.filter(row => row.orderType === orderType);
+    if (!part.length) return [];
+    const sum = (pick: (row: PromotionRow) => number) => money(part.reduce((total, row) => total + pick(row), 0));
+    const spend = sum(row => row.spend), revenue = sum(row => row.revenue), grossProfit = sum(row => row.grossProfit);
+    return [{
+      orderType, label: orderTypeLabels[orderType], rows: part.length, orders: part.reduce((total, row) => total + row.orders, 0),
+      spend, revenue, grossProfit, netReturn: money(grossProfit - spend),
+      revenuePerSpend: ratio(revenue, spend), grossPerSpend: ratio(grossProfit, spend), netPerSpend: ratio(grossProfit - spend, spend),
+    }];
+  });
+}
+
+export function planPromotion(snapshot: Snapshot, config: ChainConfig = staticChainConfig(), options: { budget?: number; objective?: PromotionObjective } = {}): PromotionPlan {
+  const budget = Math.max(0, Math.min(100000, options.budget ?? 300));
+  const objective = options.objective ?? 'revenue';
+  // 毛利率用在售商品的参考价和采购价算，全店一个数；客单价按渠道触达的客群取（见 channelProfile）。
+  const storeTicket = average(snapshot.products.map(product => product.referencePrice));
+  // 毛利率保留 4 位小数，页面上的毛利按这个数复算，和行里的毛利对得上。
+  const marginRatio = storeTicket ? Math.round((average(snapshot.products.map(product => product.referencePrice - product.purchasePrice)) / storeTicket) * 10000) / 10000 : 0;
+  const mix = objectiveMix[objective];
+  const excluded: { name: string; reason: string }[] = [];
+  const candidates: { share: number; row: PromotionRow }[] = [];
+
+  for (const channel of config.promotionChannels) {
+    const share = mix[channel.id] ?? 0;
+    if (!share) continue;
+    if (budget < channel.minBudget) {
+      excluded.push({ name: channel.name, reason: `起投 ¥${channel.minBudget}，超过预算上限 ¥${budget}` });
+      continue;
+    }
+    let spend = money(budget * share);
+    if (spend < channel.minBudget) spend = channel.minBudget;
+    const units = Math.max(1, Math.floor(spend / channel.unitCost));
+    spend = money(units * channel.unitCost);
+    const reach = units * channel.reachPerUnit;
+    const orders = Math.round(reach * channel.conversionRate);
+    const profile = channelProfile[channel.id];
+    const segment = profile ? config.customerSegments.find(item => item.id === profile.segmentId) : undefined;
+    const orderType = profile?.orderType ?? 'retail';
+    const ticket = segment?.avgTicket ?? storeTicket;
+    const revenue = money(orders * ticket);
+    const grossProfit = money(orders * ticket * marginRatio);
+    const netReturn = money(grossProfit - spend);
+    const netPerSpend = ratio(netReturn, spend);
+    candidates.push({ share, row: {
+      channelId: channel.id, name: channel.name, units, unit: channel.unit, orderType, orderTypeLabel: orderTypeLabels[orderType],
+      ticketSource: segment ? `${segment.name}客单价` : '在售商品平均客单价', avgTicket: money(ticket),
+      marginRatio, marginPerOrder: money(ticket * marginRatio),
+      spend, reach, orders, revenue, grossProfit, netReturn,
+      revenuePerSpend: ratio(revenue, spend), grossPerSpend: ratio(grossProfit, spend), netPerSpend, roi: netPerSpend, reason: '',
+    } });
+  }
+
+  // 排序依据跟着目标走：拉客流看每花 1 元带来几单；做收入看每花 1 元净赚多少；清临期按目标占比（团购优先）。
+  const rankingMetric = objective === 'traffic' ? '预计订单÷投放费' : objective === 'revenue' ? '净收益÷投放费' : '清临期目标占比';
+  const merit = (item: { share: number; row: PromotionRow }) => objective === 'traffic' ? ratio(item.row.orders, item.row.spend) : objective === 'revenue' ? item.row.netPerSpend : item.share;
+  const expiring = expiringText(snapshot);
+  // 做收入时不安排净收益为负的渠道，并写明原因；其他目标保留，但每一行都要说明为什么排进方案。
+  const eligible = candidates.filter(item => {
+    if (objective !== 'revenue' || item.row.netReturn > 0) return true;
+    excluded.push({ name: item.row.name, reason: `净收益为负（毛利 ¥${item.row.grossProfit} − 投放费 ¥${item.row.spend} = −¥${Math.abs(item.row.netReturn)}），做收入时不安排；要清临期或拉客流，请换对应目标` });
+    return false;
+  });
+  const rows: PromotionRow[] = [];
+  let allocated = 0;
+  for (const item of [...eligible].sort((a, b) => merit(b) - merit(a) || b.share - a.share)) {
+    if (allocated + item.row.spend > budget + 0.001) {
+      excluded.push({ name: item.row.name, reason: `排到它时预算只剩 ¥${money(budget - allocated)}，不够它的 ¥${item.row.spend}` });
+      continue;
+    }
+    item.row.reason = objective === 'traffic' ? `拉客流：每花 ¥1 预计带来 ${ratio(item.row.orders, item.row.spend)} 单`
+      : objective === 'revenue' ? `做收入：每花 ¥1 净赚 ¥${item.row.netPerSpend}`
+        : `清临期：按目标占比安排，团购优先${expiring ? `（${expiring}）` : ''}`;
+    if (item.row.netReturn < 0) item.row.reason += `；净收益为负（−¥${Math.abs(item.row.netReturn)}），${objective === 'traffic' ? '拉客流只看带来多少单，所以保留' : '清临期是为了消化到期批次，不以投放回报为准'}`;
+    rows.push(item.row);
+    allocated = money(allocated + item.row.spend);
+  }
+
+  // 没花完不是失败：说清钱卡在哪一步。
+  const unspent = money(budget - allocated);
+  let unspentReason = '';
+  if (unspent > 0) {
+    if (!rows.length) unspentReason = `预算低于所有渠道的最小起投（最低 ¥${Math.min(...config.promotionChannels.map(channel => channel.minBudget))}）。`;
+    else {
+      const dropped = excluded.filter(item => item.reason.startsWith('净收益为负')).map(item => item.name);
+      const shortage = excluded.filter(item => !item.reason.startsWith('净收益为负')).map(item => item.name);
+      unspentReason = [
+        ...dropped.length ? [`${dropped.join('、')} 净收益为负，没有安排`] : [],
+        ...shortage.length ? [`${shortage.join('、')} 排不进`] : [],
+        '其余渠道按“预算 × 目标占比”折成整份，剩下的没有再分给别的渠道（转化率按小额投放估算，加量后未必保持）',
+      ].join('；') + '。';
+    }
+  }
+
+  const daily = dailyRevenueReference(snapshot);
+  const group = rows.find(row => row.orderType === 'group');
+  const ticketNotes = config.promotionChannels.flatMap(channel => {
+    const segmentId = channelProfile[channel.id]?.segmentId;
+    const segment = segmentId ? config.customerSegments.find(item => item.id === segmentId) : undefined;
+    return segment && mix[channel.id] ? [`${channel.name}按“${segment.name}”¥${segment.avgTicket}/单`] : [];
+  });
+  const assumptions = [
+    `客单价：按渠道触达的客群取自客群配置（${ticketNotes.join('，')}）；没有对应客群的渠道用在售商品平均客单价 ¥${money(storeTicket)}。`,
+    `毛利 = 订单 × 客单价 × ${Math.round(marginRatio * 100)}%（在售商品参考价与采购价的平均毛利率）；团购大单按同一毛利率估，实际让价后可能更低。`,
+    '订单 = 触达 × 转化率，触达 = 份数 × 每份触达，都来自投放渠道配置；触达不等于到店。',
+    `估算周期：${PROMOTION_PERIOD}。`,
+    '零售单和团购大单的客单价、履约方式不同，收入分开汇总，不相加。',
+    '没有按库存、批次可售日和执行时间做限制；投放不会自动执行，需要店主确认后手动下单。',
+  ];
+  if (group) {
+    const scale = daily ? `，约是近 7 个营业日日均销售额 ¥${daily} 的 ${ratio(group.revenue, daily)} 倍` : '';
+    assumptions.push(`${group.name} ${group.units} ${group.unit}预计 ${group.orders} 单团购大单、收入 ¥${group.revenue}${scale}；客单价来自客群配置，需要用一次真实团购核实。`);
+  }
+
+  // 推荐从这份方案的结果生成：排进来的、被排除的、没花完的钱，都对得上上面的行。
+  const pieces = [`目标“${objectiveLabels[objective]}”，按${rankingMetric}从高到低安排预算。`];
+  if (rows.length) pieces.push(rows.map(row => `${row.name} ¥${row.spend}（${row.units} × ${row.unit}，${row.orders} 单${row.orderTypeLabel}）`).join('；') + '。');
+  for (const row of rows.filter(item => item.netReturn < 0)) pieces.push(`${row.name} 净收益为负：${row.reason}。`);
+  for (const item of excluded) pieces.push(`${item.name} 没排进：${item.reason}。`);
+  pieces.push(unspent > 0 ? `预算上限 ¥${budget}，已分配 ¥${allocated}，未使用 ¥${unspent}：${unspentReason}` : `预算上限 ¥${budget} 已全部分配。`);
+  if (expiring) pieces.push(`当前${expiring}，适合走团购或试吃优先消化，投放时间不要晚于可售截止日。`);
+  const peaks = peakSalesDays(snapshot).map(item => item.day);
+  if (rows.some(row => row.channelId === 'tasting') && peaks.length) pieces.push(`试吃安排在历史销量较高的${peaks.join('、')}。`);
+  if (group) pieces.push('团购大单和零售单的客单价不同，两类收入分开看，不要相加。');
+
+  return {
+    budget, objective, objectiveLabel: objectiveLabels[objective], rows, allocated, unspent, unspentReason,
+    byOrderType: totalsByOrderType(rows), totalReach: rows.reduce((sum, row) => sum + row.reach, 0),
+    excluded, rankingMetric, period: PROMOTION_PERIOD, assumptions, dailyRevenueReference: daily,
+    warnings: ['渠道转化率、客单价和毛利是估算参数，没有真实投放数据。', '投放不会自动执行，需要店主确认后手动下单。'],
+    recommendation: pieces.join(''),
+  };
+}
+
+/**
+ * 内置客群的动作。标了 channelId 的动作和投放卡是同一场活动，花费、触达、转化直接取该投放渠道的一份，
+ * 两张卡的数字才一致；只标 sameChannelAs 的是同一渠道的另一种活动。
+ */
+const acquisitionActions: Record<string, { action: string; channel: string; channelId?: string; cost?: number; reach?: number; conversion?: number; reason: string; sameChannelAs?: string }> = {
+  new: { action: '新客首单券', channel: '朋友圈 + 社群', cost: 120, reach: 800, conversion: 0.03, reason: '周边 3 公里新客，首单低门槛', sameChannelAs: 'moments' },
+  returning: { action: '30 天未复购召回', channel: '会员短信', cost: 25, reach: 85, conversion: 0.06, reason: '老客召回成本低于拉新', sameChannelAs: 'sms' },
+  group: { action: '团购专场', channel: '社区团购', channelId: 'group-buy', reason: '团购走量，优先消化临期批次' },
+  family: { action: '周末家庭试吃', channel: '店内试吃', channelId: 'tasting', reason: '周末家庭客客单高' },
+};
+
+export function suggestAcquisition(snapshot: Snapshot, config: ChainConfig = staticChainConfig(), options: { segment?: string } = {}): AcquisitionPlan {
+  const peakDays = peakSalesDays(snapshot);
+  const expiring = expiringBatches(snapshot);
+  const expiringNames = [...new Set(expiring.map(item => productName(snapshot, item.productId)))].join('、');
   const segments = config.customerSegments.filter(segment => !options.segment || segment.id === options.segment);
   const actions: AcquisitionAction[] = segments.map(segment => {
     // 店主新增的客群没有预设动作：按人数估算触达，转化按新客均值，避免整张获客卡报错。
@@ -437,21 +644,44 @@ export function suggestAcquisition(snapshot: Snapshot, config: ChainConfig = sta
       action: `${segment.name}定向券`, channel: '朋友圈 + 社群', cost: Math.max(20, Math.round(segment.size * 0.5)), reach: segment.size, conversion: 0.03,
       reason: '新增客群：按人数估算触达，转化按新客均值',
     };
-    const estimatedConversions = Math.round(preset.reach * preset.conversion);
+    // 和投放卡同一场的活动（团购、试吃）直接用投放渠道配置的一份，两张卡的数字才一致。
+    const shared = preset.channelId ? config.promotionChannels.find(channel => channel.id === preset.channelId) : undefined;
+    const cost = shared ? shared.unitCost : preset.cost ?? 0;
+    const estimatedReach = shared ? shared.reachPerUnit : preset.reach ?? 0;
+    const estimatedConversions = Math.round(estimatedReach * (shared ? shared.conversionRate : preset.conversion ?? 0));
+    const orderType = shared ? channelProfile[shared.id]?.orderType ?? 'retail' : 'retail';
+    const sameChannel = preset.sameChannelAs ? config.promotionChannels.find(channel => channel.id === preset.sameChannelAs) : undefined;
+    const relation = shared
+      ? `和投放卡“${shared.name}”1 ${shared.unit} 是同一场活动，数字一致；两张卡各自估算，没有合并，不要相加`
+      : sameChannel
+        ? `和投放卡“${sameChannel.name}”是同一渠道，但这是另一种活动，不是同一次投放`
+        : '投放卡里没有对应的活动';
     return {
-      segmentId: segment.id, segmentName: segment.name, action: preset.action, channel: preset.channel,
-      cost: preset.cost, estimatedReach: preset.reach, estimatedConversions,
-      estimatedRevenue: money(estimatedConversions * segment.avgTicket), reason: preset.reason,
+      segmentId: segment.id, segmentName: segment.name,
+      action: segment.id === 'group' && expiringNames ? `临期${expiringNames}团购专场` : preset.action,
+      channel: preset.channel, cost, estimatedReach, estimatedConversions,
+      avgTicket: segment.avgTicket, orderType, orderTypeLabel: orderTypeLabels[orderType],
+      estimatedRevenue: money(estimatedConversions * segment.avgTicket), relation,
+      relationShort: shared ? `同一场活动（投放卡“${shared.name}”1 ${shared.unit}）` : sameChannel ? `同一渠道的另一种活动（投放卡“${sameChannel.name}”）` : '投放卡里没有对应的活动', reason: preset.reason,
     };
   });
-  const warnings = ['没有客户级数据，客群规模、触达和转化都是估算。', '客流高峰来自 42 天销售日期模式，未含天气、节假日和周边活动。'];
-  const peakText = peakDays.map(item => item.day).join('、') || '样本不足';
   // 销量合计只在在售商品单位一致时才有意义；单位不同就不写具体单位。
   const units = new Set(snapshot.products.map(product => product.unit).filter(Boolean));
   const quantityUnit = units.size === 1 ? [...units][0] : '件';
+  // 推荐从动作的结果生成：销量较高的日子、预计成交最多的动作、确实快到期的批次。经验时段单独标明是经验。
+  const top = [...actions].sort((a, b) => b.estimatedConversions - a.estimatedConversions)[0];
+  const expiringLine = expiring.map(item => `${productName(snapshot, item.productId)} ${item.quantity} ${unitOf(snapshot, item.productId)}${item.daysLeft <= 0 ? '今天' : '明天'}到期`).join('、');
+  const pieces: string[] = [];
+  if (peakDays.length) pieces.push(`历史销量较高的是${peakDays.map(item => `${item.day}（日均 ${item.average} ${quantityUnit}）`).join('、')}，大动作尽量放在这几天。`);
+  if (top) pieces.push(`按客群估算，预计成交最多的是${top.segmentName}的“${top.action}”（${top.estimatedConversions} 单${top.orderTypeLabel}，客单价 ¥${top.avgTicket}）。`);
+  if (expiringLine) pieces.push(`${expiringLine}，先用团购专场消化。`);
+  pieces.push(`经验上 ${experienceHours[0]} 适合试吃，但没有小时级数据，需要实测。`);
+  pieces.push('获客动作各自估算，没有计入投放卡的预算和收入；同一场活动在两处的数字一致，不要相加。');
   return {
-    peakDays, quantityUnit, peakHours, segments, actions, warnings,
-    recommendation: `${peakText} 晚 17–19 点做试吃；临期蓝莓走团购；30 天未复购会员先发召回。`,
+    peakDays, peakDaysBasis: '按 42 天日销量对星期取平均；这是销量，不是客流', quantityUnit, experienceHours,
+    hoursBasis: '经验建议：没有小时级数据，需要实测', segments, actions, period: ACQUISITION_PERIOD,
+    warnings: ['没有客户级数据，客群规模、触达和转化都是估算。', '“历史销量较高日”来自 42 天日销量按星期取平均，不是客流数据，也未含天气、节假日和周边活动；“经验时段”是经验建议，没有小时级数据。'],
+    recommendation: pieces.join(''),
   };
 }
 

@@ -80,9 +80,11 @@ export default function ChainWorkspace({ snapshot, plan, scenario, refreshKey = 
   const view = data ?? fallback;
   const serviceConfig = useMemo(() => ({ ...staticChainConfig(), servicePolicies: view.service.policies }), [view.service.policies]);
   const topSelection = summarizeSelection(view.selection.rows);
+  // 投放摘要：上限和已分配是两件事，订单按类型分开写（两类客单价不同，不合成一个收入数）。
+  const promotionKpi = [`已分配 ¥${money(view.promotion.allocated)} / 上限 ¥${money(view.promotion.budget)}`, ...view.promotion.byOrderType.map(totals => `${totals.label} ${totals.orders} 单`)].join(' · ');
   const nodeKpi: Record<string, string> = {
     selection: topSelection || '暂无候选',
-    promotion: `¥${money(view.promotion.budget)} · ${view.promotion.totalOrders} 单`,
+    promotion: promotionKpi,
     acquisition: view.acquisition.peakDays.map(day => day.day).join('、') || '样本不足',
     service: `${view.service.policies.length} 类政策`,
     transaction: `¥${money(plan.estimatedTodayRevenue)}`,
@@ -95,7 +97,7 @@ export default function ChainWorkspace({ snapshot, plan, scenario, refreshKey = 
         <div>
           <span className="eyebrow">FULL-CHAIN COPILOT <span>选品 → 投放 → 获客 → 客服 → 交易 → 库存</span></span>
           <h2>一条链路，六个节点</h2>
-          <p>交易和库存已经做深；选品、投放、获客、客服是本次补上的四个节点。数字来自确定性工具，AI 只负责解释；配置参数可以在数据底表里改。</p>
+          <p>六个节点各管一件经营任务：进什么、推广怎么花、新客和召回、售后、今天怎么定价、明天进多少。数字来自确定性工具，AI 只做取舍和解释；配置参数可以在数据底表里改，写操作都要预览和口令。</p>
         </div>
         <div className="chain-map-tools">
           {onEditConfig && <button className="chain-edit-config" onClick={onEditConfig}><PencilLine size={12} />修改配置</button>}
@@ -107,7 +109,7 @@ export default function ChainWorkspace({ snapshot, plan, scenario, refreshKey = 
           const Icon = stage.icon;
           const isNew = stage.id === 'selection' || stage.id === 'promotion' || stage.id === 'acquisition' || stage.id === 'service';
           return <button className={`chain-node ${isNew ? 'new' : 'deep'}`} key={stage.id} onClick={() => isNew ? document.getElementById(`chain-${stage.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }) : onGoToday()}>
-            <span className="chain-node-top"><span className="chain-node-icon"><Icon size={17} /></span><span className="chain-node-status">{isNew ? '本次新增' : '已做深'}</span></span>
+            <span className="chain-node-top"><span className="chain-node-icon"><Icon size={17} /></span></span>
             <span className="chain-node-text"><strong>{stage.label}</strong><small>{stage.detail}</small></span>
             <span className="chain-node-kpi">{nodeKpi[stage.id]}</span>
           </button>;
@@ -135,26 +137,30 @@ export default function ChainWorkspace({ snapshot, plan, scenario, refreshKey = 
         <header className="chain-card-head">
           <span className="chain-card-icon"><Megaphone size={18} /></span>
           <div><h3>投放 · 预算怎么花</h3><p>社区团购 / 朋友圈 / 店内试吃 / 会员召回</p></div>
-          <span className="chain-badge">估算 ROI</span>
+          <span className="chain-badge">估算口径</span>
         </header>
         <p className="chain-recommendation">{view.promotion.recommendation}</p>
         <div className="chain-control"><span>投放预算</span><select aria-label="投放预算" value={promotionBudget} onChange={event => setPromotionBudget(Number(event.target.value))}>{[100, 300, 500, 1000].map(value => <option key={value} value={value}>¥{value}</option>)}</select><span>目标</span><select aria-label="投放目标" value={objective} onChange={event => setObjective(event.target.value as PromotionObjective)}><option value="traffic">拉客流</option><option value="revenue">做收入</option><option value="clearance">清临期</option></select></div>
-        <div className="chain-table-wrap"><table className="chain-table"><thead><tr><th>渠道</th><th>花费</th><th>触达</th><th>订单</th><th>ROI</th></tr></thead><tbody>{view.promotion.rows.map(row => <tr key={row.channelId}><td><strong>{row.name}</strong></td><td>¥{money(row.spend)}</td><td>{row.reach.toLocaleString('zh-CN')}</td><td>{row.orders}</td><td className={row.roi >= 0 ? 'positive' : 'negative'}>{row.roi}×</td></tr>)}</tbody></table></div>
-        <div className="chain-total"><span>合计 <b>¥{money(view.promotion.rows.reduce((sum, row) => sum + row.spend, 0))}</b> · 预计收入 <b>¥{money(view.promotion.totalRevenue)}</b> · 综合 ROI <b>{view.promotion.blendedRoi}×</b></span></div>
+        <div className="chain-budget"><span>预算上限 <b>¥{money(view.promotion.budget)}</b></span><span>已分配 <b>¥{money(view.promotion.allocated)}</b></span><span>未使用 <b>¥{money(view.promotion.unspent)}</b></span><small>{view.promotion.unspentReason}</small></div>
+        {view.promotion.rows.length===0&&<p className="chain-empty">预算内没有渠道排进来。</p>}<div className="chain-table-wrap"><table className="chain-table"><thead><tr><th>渠道</th><th>花费</th><th>订单</th><th>收入</th><th>毛利</th><th>收入÷花费</th><th>毛利÷花费</th><th>净收益÷花费</th></tr></thead><tbody>{view.promotion.rows.map(row => <tr key={row.channelId}><td><strong>{row.name}</strong><small>{row.orderTypeLabel} · 客单价 ¥{money(row.avgTicket)}（{row.ticketSource}）</small><small>{row.units} × {row.unit} · 触达 {row.reach.toLocaleString('zh-CN')} · {row.reason}</small></td><td>¥{money(row.spend)}</td><td>{row.orders}<small>{row.orderTypeLabel}</small></td><td>¥{money(row.revenue)}</td><td>¥{money(row.grossProfit)}<small>净收益 ¥{money(row.netReturn)}</small></td><td>{row.revenuePerSpend}×</td><td>{row.grossPerSpend}×</td><td className={row.netPerSpend >= 0 ? 'positive' : 'negative'}>{row.netPerSpend}×</td></tr>)}</tbody></table></div>
+        {view.promotion.byOrderType.length > 0 && <div className="chain-total">{view.promotion.byOrderType.map(totals => <span key={totals.orderType}><b>{totals.label}</b> {totals.orders} 单 · 花费 ¥{money(totals.spend)} · 收入 ¥{money(totals.revenue)} · 毛利 ¥{money(totals.grossProfit)} · 净收益 ¥{money(totals.netReturn)} · 净收益÷花费 {totals.netPerSpend}×</span>)}<small>两类订单客单价和履约方式不同，分开汇总，不合并成一个收入数。</small></div>}
+        <details className="chain-basis"><summary>指标口径与主要假设</summary><p>三个口径：收入÷投放费 = 预计收入 ÷ 花费；毛利÷投放费 = 预计毛利 ÷ 花费；净收益÷投放费 =（预计毛利 − 花费）÷ 花费。前两个不扣投放费，只有第三个是净回报。</p>{view.promotion.assumptions.map(text => <p key={text}>{text}</p>)}<p>估算周期：{view.promotion.period}；排序依据：{view.promotion.rankingMetric}。</p></details>
         <p className="chain-warn">{view.promotion.warnings[0]}</p>
-        <button className="chain-ask" disabled={chatBusy} onClick={() => onAsk(`预算 ${promotionBudget} 元，怎么投放到社区团购和朋友圈？给我分配和预估效果。`)}>问助手：{promotionBudget} 元怎么投<ArrowRight size={14} /></button>
+        <button className="chain-ask" disabled={chatBusy} onClick={() => onAsk(`预算 ${promotionBudget} 元，目标${view.promotion.objectiveLabel}，怎么投放到社区团购和朋友圈？给我分配和预估效果。`)}>问助手：{promotionBudget} 元怎么投<ArrowRight size={14} /></button>
       </section>
 
       <section className="chain-card" id="chain-acquisition">
         <header className="chain-card-head">
           <span className="chain-card-icon"><Users size={18} /></span>
-          <div><h3>获客 · 客流与客群</h3><p>按 42 天销售日期找高峰，再给动作</p></div>
+          <div><h3>获客 · 客流与客群</h3><p>按 42 天日销量找销量较高的日子，再给动作</p></div>
           <span className="chain-badge">客群估算</span>
         </header>
-        <div className="chain-peaks"><div><span className="tiny-label">客流高峰日</span><strong>{view.acquisition.peakDays.map(day => day.day).join('、') || '样本不足'}</strong><small>{view.acquisition.peakDays.map(day => `${day.day}均 ${day.average} ${view.acquisition.quantityUnit}`).join(' · ')}</small></div><div><span className="tiny-label">建议时段</span><strong>{view.acquisition.peakHours[0]}</strong><small>{view.acquisition.peakHours.slice(1).join(' · ')}</small></div></div>
-        <div className="chain-table-wrap"><table className="chain-table"><thead><tr><th>客群</th><th>动作</th><th>成本</th><th>预估转化</th><th>预估收入</th></tr></thead><tbody>{view.acquisition.actions.map(action => <tr key={action.segmentId}><td><strong>{action.segmentName}</strong><small>{action.channel}</small></td><td>{action.action}</td><td>¥{money(action.cost)}</td><td>{action.estimatedConversions} 单</td><td>¥{money(action.estimatedRevenue)}</td></tr>)}</tbody></table></div>
-        <p className="chain-warn">{view.acquisition.warnings[0]}</p>
-        <button className="chain-ask" disabled={chatBusy} onClick={() => onAsk('怎么拉新客、召回老客？客流高峰在什么时候？')}>问助手：怎么拉新和召回<ArrowRight size={14} /></button>
+        <div className="chain-peaks"><div><span className="tiny-label">历史销量较高日</span><strong>{view.acquisition.peakDays.map(day => day.day).join('、') || '样本不足'}</strong><small>{view.acquisition.peakDays.map(day => `${day.day}均 ${day.average} ${view.acquisition.quantityUnit}`).join(' · ')}</small><small>{view.acquisition.peakDaysBasis}</small></div><div><span className="tiny-label">经验时段</span><strong>{view.acquisition.experienceHours[0]}</strong><small>{view.acquisition.experienceHours.slice(1).join(' · ')}</small><small>{view.acquisition.hoursBasis}</small></div></div>
+        <p className="chain-recommendation">{view.acquisition.recommendation}</p>
+        <div className="chain-table-wrap"><table className="chain-table"><thead><tr><th>客群</th><th>动作</th><th>成本</th><th>预计成交</th><th>客单价</th><th>预计收入</th></tr></thead><tbody>{view.acquisition.actions.map(action => <tr key={action.segmentId}><td><strong>{action.segmentName}</strong><small>{action.relationShort}</small></td><td>{action.action}<small>{action.channel} · {action.reason}</small></td><td>¥{money(action.cost)}</td><td>{action.estimatedConversions} 单<small>{action.orderTypeLabel}</small></td><td>¥{money(action.avgTicket)}</td><td>¥{money(action.estimatedRevenue)}</td></tr>)}</tbody></table></div>
+        <p className="chain-relations">{view.acquisition.actions.map(action => <span key={action.segmentId}><b>{action.segmentName}</b>：{action.relation}</span>)}</p>
+        <p className="chain-warn">获客动作各自估算（{view.acquisition.period}），没有计入投放卡的预算和收入；各动作收入按各自客群客单价估算，订单类型不同，不相加。{view.acquisition.warnings[0]}</p>
+        <button className="chain-ask" disabled={chatBusy} onClick={() => onAsk('怎么拉新客、召回老客？历史销量较高的日子在什么时候？')}>问助手：怎么拉新和召回<ArrowRight size={14} /></button>
       </section>
 
       <section className="chain-card" id="chain-service">
@@ -172,7 +178,7 @@ export default function ChainWorkspace({ snapshot, plan, scenario, refreshKey = 
     </div>
 
     <section className="chain-deep">
-      <div><span className="chain-deep-icon"><Sparkles size={18} /></span><div><h3>交易 + 库存：已经做深的两个节点</h3><p>今日定价卡和次日补货卡来自同一轮计算，按批次保留货龄、成本和可售时间；下面回今日经营页看完整证据。</p></div></div>
+      <div><span className="chain-deep-icon"><Sparkles size={18} /></span><div><h3>交易 + 库存：今天定价、明天补货</h3><p>今日定价卡和次日补货卡来自同一轮计算，按批次保留货龄、成本和可售时间；下面回今日经营页看完整依据。</p></div></div>
       <button className="primary-button" onClick={onGoToday}>回今日经营<ArrowRight size={15} /></button>
     </section>
   </div>;

@@ -44,7 +44,62 @@ test('promotion never spends more than a normal budget and degrades cleanly belo
   assert.ok(plan.warnings.some(warning => warning.includes('估算')));
   const tiny = planPromotion(snapshot, staticChainConfig(), { budget: 10 });
   assert.equal(tiny.rows.length, 0);
-  assert.match(tiny.recommendation, /预算低于渠道最小起投/);
+  assert.match(tiny.recommendation, /预算低于所有渠道的最小起投/);
+});
+
+test('投放：三种口径按公开公式复算，花费不超过预算，未使用和排除原因写清楚', () => {
+  const config = staticChainConfig();
+  for (const budget of [100, 300, 500, 1000]) {
+    for (const objective of ['traffic', 'revenue', 'clearance'] as const) {
+      const plan = planPromotion(snapshot, config, { budget, objective });
+      const spend = plan.rows.reduce((sum, row) => sum + row.spend, 0);
+      assert.ok(spend <= budget + 0.001, `${budget} ${objective} 超出预算`);
+      assert.equal(plan.allocated, spend);
+      assert.equal(plan.unspent, Math.round((budget - spend) * 100) / 100);
+      if (plan.unspent > 0) assert.ok(plan.unspentReason.length > 0, `${budget} ${objective} 未使用要有原因`);
+      for (const row of plan.rows) {
+        const channel = config.promotionChannels.find(item => item.id === row.channelId)!;
+        assert.equal(row.units * channel.unitCost, row.spend, `${row.name} 花费 = 份数 × 每份单价`);
+        assert.equal(row.units * channel.reachPerUnit, row.reach, `${row.name} 触达`);
+        assert.equal(Math.round(row.reach * channel.conversionRate), row.orders, `${row.name} 订单`);
+        assert.ok(Math.abs(row.revenue - row.orders * row.avgTicket) < 0.01, `${row.name} 收入 = 订单 × 客单价`);
+        assert.ok(Math.abs(row.grossProfit - row.orders * row.avgTicket * row.marginRatio) < 0.02, `${row.name} 毛利`);
+        assert.equal(row.netReturn, Math.round((row.grossProfit - row.spend) * 100) / 100);
+        assert.equal(row.revenuePerSpend, Math.round((row.revenue / row.spend) * 100) / 100, `${row.name} 收入÷投放费`);
+        assert.equal(row.grossPerSpend, Math.round((row.grossProfit / row.spend) * 100) / 100, `${row.name} 毛利÷投放费`);
+        assert.equal(row.netPerSpend, row.roi);
+        assert.ok(row.reason.length > 0, `${row.name} 要说明为什么排进方案`);
+      }
+      // 推荐理由与实际分配一致：排进来的都提到，没排进的都解释
+      for (const row of plan.rows) assert.ok(plan.recommendation.includes(row.name), `${budget} ${objective} ${row.name}`);
+      for (const item of plan.excluded) assert.ok(plan.recommendation.includes(item.name) && plan.recommendation.includes(item.reason), `${item.name} 的排除原因要出现在推荐里`);
+      // 排序跟着目标走
+      const key = (row: typeof plan.rows[number]) => objective === 'traffic' ? row.orders / row.spend : objective === 'revenue' ? row.netPerSpend : 0;
+      for (let index = 1; index < plan.rows.length; index++) assert.ok(key(plan.rows[index - 1]) >= key(plan.rows[index]) - 0.011, `${objective} 排序`);
+      // 两类订单分开汇总
+      for (const totals of plan.byOrderType) {
+        const part = plan.rows.filter(row => row.orderType === totals.orderType);
+        assert.equal(totals.orders, part.reduce((sum, row) => sum + row.orders, 0));
+        assert.equal(totals.spend, part.reduce((sum, row) => sum + row.spend, 0));
+      }
+      if (objective === 'revenue') assert.ok(plan.rows.every(row => row.netReturn > 0), '做收入不安排净收益为负的渠道');
+    }
+  }
+});
+
+test('投放：负回报渠道要么不排（做收入），要么排进时说明为什么保留', () => {
+  const base = staticChainConfig();
+  // 把试吃做成明显负回报：转化率降到 0.5%，毛利覆盖不了成本
+  const config = { ...base, promotionChannels: base.promotionChannels.map(channel => channel.id === 'tasting' ? { ...channel, conversionRate: 0.005 } : channel) };
+  const revenue = planPromotion(snapshot, config, { budget: 300, objective: 'revenue' });
+  assert.ok(!revenue.rows.some(row => row.channelId === 'tasting'));
+  const excluded = revenue.excluded.find(item => item.name === '店内试吃');
+  assert.ok(excluded && /净收益为负/.test(excluded.reason));
+  const clearance = planPromotion(snapshot, config, { budget: 500, objective: 'clearance' });
+  const tasting = clearance.rows.find(row => row.channelId === 'tasting')!;
+  assert.ok(tasting.netReturn < 0);
+  assert.match(tasting.reason, /净收益为负/);
+  assert.match(clearance.recommendation, /不以投放回报为准/);
 });
 
 test('acquisition derives peak days from sales dates and labels its estimates', () => {
@@ -59,6 +114,31 @@ test('acquisition derives peak days from sales dates and labels its estimates', 
   const one = suggestAcquisition(snapshot, staticChainConfig(), { segment: 'group' });
   assert.equal(one.segments.length, 1);
   assert.equal(one.segments[0].id, 'group');
+});
+
+test('获客：同一场活动在两张卡里数字一致，同一渠道的另一种活动要说明不是同一次', () => {
+  const config = staticChainConfig();
+  const plan = suggestAcquisition(snapshot, config);
+  const group = plan.actions.find(action => action.segmentId === 'group')!;
+  assert.equal(group.cost, 80);
+  assert.equal(group.estimatedConversions, 10);
+  assert.equal(group.avgTicket, 420);
+  assert.match(group.relation, /同一场活动/);
+  assert.match(group.action, /团购专场/);
+  const family = plan.actions.find(action => action.segmentId === 'family')!;
+  assert.match(family.relation, /同一场活动/);
+  const fresh = plan.actions.find(action => action.segmentId === 'new')!;
+  assert.match(fresh.relation, /另一种活动/);
+  assert.match(plan.recommendation, /历史销量较高/);
+  assert.ok(plan.warnings.some(warning => warning.includes('不是客流')));
+  // 团购一场在两张卡里的收入一致（同一场活动，不重复计入）
+  const promotion = planPromotion(snapshot, config, { budget: 300 });
+  const groupRow = promotion.rows.find(row => row.channelId === 'group-buy');
+  if (groupRow) {
+    assert.equal(groupRow.revenue, group.estimatedRevenue);
+    assert.equal(groupRow.orders, group.estimatedConversions);
+    assert.equal(groupRow.avgTicket, group.avgTicket);
+  }
 });
 
 test('店主在数据底表新增的客群和候选不会让工具报错，并按通用规则估算', () => {

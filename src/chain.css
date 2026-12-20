@@ -126,3 +126,20 @@
 .chain-table small.is-alert { color: #a5563c; }
 .chain-warn-units { margin-top: -6px; }
 .chain-warn-units span { display: block; }
+
+/* 投放：预算上限 / 已分配 / 未使用；指标口径说明 */
+.chain-budget { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 14px; font-size: 10.5px; color: #6f7a65; background: #f7f6ec; border: 1px solid #e4e4d2; border-radius: 5px; padding: 7px 10px; margin-bottom: 8px; }
+.chain-budget b { color: #2f4a35; font-weight: 600; }
+.chain-budget small { flex-basis: 100%; font-size: 9.5px; color: #8a9182; line-height: 1.7; }
+.chain-total span { display: block; line-height: 1.9; }
+.chain-total small { display: block; margin-top: 4px; color: #93997f; }
+.chain-basis { margin-top: 8px; font-size: 10px; color: #5a7151; }
+.chain-basis summary { cursor: pointer; color: #52783d; font-size: 10px; margin-bottom: 5px; }
+.chain-basis p { line-height: 1.8; margin: 3px 0; }
+.chain-empty { font-size: 10.5px; color: #8a6a3c; padding: 6px 0; }
+
+/* 密集表格在卡片内横向滚动，卡片本身不撑宽页面 */
+.chain-card { min-width: 0; }
+.chain-relations { font-size: 9.5px; color: #7d8a6f; line-height: 1.7; margin: 6px 0 0; }
+.chain-relations span { display: block; }
+.chain-relations b { color: #52783d; font-weight: 600; }
