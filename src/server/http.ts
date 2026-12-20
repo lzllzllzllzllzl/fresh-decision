@@ -5,11 +5,26 @@ export const scenarioSchema = z.enum(['base','market-drop','new-order','data-sho
 export const strategySchema = z.enum(['steady','balanced','clearance']);
 export const demandSchema = z.enum(['low','base','high']);
 export const sessionSchema = z.string().uuid();
+/** 采用方案时附带的 AI 决策；字段和 AiDecision 一致，长度都有限制。 */
+export const aiDecisionSchema = z.object({
+  levers: z.object({ pricing: strategySchema, bufferPct: z.number().min(0).max(0.2), demandLevel: demandSchema }),
+  choiceId: z.string().max(60).nullish(),
+  confidence: z.enum(['high', 'medium', 'low']),
+  headline: z.string().max(60),
+  reason: z.string().max(400),
+  watch: z.string().max(200).default(''),
+  actions: z.array(z.string().max(120)).max(3).default([]),
+  rejected: z.array(z.object({ choiceId: z.string().max(60), why: z.string().max(160) })).max(3).default([]),
+  warnings: z.array(z.string().max(200)).max(6).default([]),
+});
 export const contextSchema = z.object({
   scenario: scenarioSchema.default('base'),
   strategy: strategySchema.default('balanced'),
   demandLevel: demandSchema.default('base'),
   budget: z.number().min(0).max(100000).default(2000),
+  /** 明日缓冲杠杆；不传时沿用旧规则（优先去库存 0%，其余 8%）。 */
+  bufferPct: z.number().min(0).max(0.2).optional(),
+  aiDecision: aiDecisionSchema.nullish(),
   sessionId: sessionSchema,
 });
 export function cors(res: ServerResponse) {

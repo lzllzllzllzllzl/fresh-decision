@@ -1,0 +1,123 @@
+/* 全链路页：6 节点地图 + 选品/投放/获客/客服四张卡。沿用牛皮纸与深绿主色。 */
+.chain-workspace { margin-bottom: 8px; }
+
+.chain-map {
+  background: var(--paper, #fffaf0);
+  border: 1px solid var(--line, #ded7c8);
+  border-radius: 8px;
+  padding: 18px 20px 14px;
+  box-shadow: 0 3px 0 rgba(152, 114, 65, .12);
+  margin-bottom: 16px;
+}
+.chain-map-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+.chain-map-head h2 { font-family: "Songti SC", "Noto Serif SC", serif; font-size: 21px; color: var(--ink, #343e32); margin: 6px 0 4px; letter-spacing: -.3px; }
+.chain-map-head p { font-size: 11px; line-height: 1.8; color: var(--muted, #73786a); max-width: 620px; margin: 0; }
+.chain-backend { flex-shrink: 0; font-size: 9px; color: #8a7a5c; background: #f3ecdc; border: 1px solid #e3d8c2; border-radius: 10px; padding: 4px 8px; white-space: nowrap; }
+.chain-backend.online { color: #4d6348; background: #edf2e4; border-color: #d7e0c8; }
+
+.chain-nodes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 14px; }
+.chain-node {
+  display: flex; flex-direction: column; align-items: stretch; gap: 6px; min-width: 0;
+  text-align: left; cursor: pointer; background: #fffdf6;
+  border: 1px solid var(--line, #ded7c8); border-radius: 6px; padding: 9px 10px 8px;
+  transition: transform .15s ease, box-shadow .15s ease;
+}
+.chain-node:hover { transform: translateY(-1px); box-shadow: 0 2px 0 rgba(152, 114, 65, .18); }
+.chain-node.new { border-top: 3px solid #7f9867; }
+.chain-node.deep { border-top: 3px solid #b08a52; }
+.chain-node-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.chain-node-icon { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: #eef2e4; color: #4d6348; flex-shrink: 0; }
+.chain-node.deep .chain-node-icon { background: #f3ecdc; color: #8a6a3c; }
+.chain-node-status { font-size: 8.5px; color: #8a6a3c; background: #f7f0e2; border: 1px solid #e3d8c2; border-radius: 9px; padding: 2px 6px; white-space: nowrap; }
+.chain-node.new .chain-node-status { color: #4d6348; background: #eef2e4; border-color: #dbe3cd; }
+.chain-node-text { min-width: 0; }
+.chain-node-text strong { display: block; font-size: 11px; color: var(--ink, #343e32); }
+.chain-node-text small { display: block; font-size: 9px; color: var(--muted, #73786a); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chain-node-kpi { font-size: 10px; color: #4d6348; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-top: 1px dashed #e6ddcb; padding-top: 5px; }
+
+.chain-map-foot { display: flex; align-items: center; gap: 6px; margin-top: 11px; font-size: 10px; color: var(--muted, #73786a); }
+.chain-loading { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; color: #7f9867; }
+
+.chain-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.chain-card {
+  background: var(--paper, #fffaf0); border: 1px solid var(--line, #ded7c8); border-radius: 8px;
+  padding: 16px 17px 15px; box-shadow: 0 3px 0 rgba(152, 114, 65, .12); scroll-margin-top: 80px;
+}
+.chain-card-head { display: flex; align-items: center; gap: 10px; }
+.chain-card-icon { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: #eef2e4; color: #4d6348; flex-shrink: 0; }
+.chain-card-head h3 { font-family: "Songti SC", "Noto Serif SC", serif; font-size: 15px; color: var(--ink, #343e32); margin: 0; }
+.chain-card-head p { font-size: 9.5px; color: var(--muted, #73786a); margin: 2px 0 0; }
+.chain-badge { margin-left: auto; flex-shrink: 0; font-size: 9px; color: #4d6348; background: #eef2e4; border: 1px solid #dbe3cd; border-radius: 10px; padding: 3px 7px; white-space: nowrap; }
+.chain-recommendation { font-size: 11.5px; line-height: 1.8; color: #3f4a3b; background: #f3f5ea; border-left: 3px solid #7f9867; padding: 9px 11px; margin: 12px 0 10px; }
+
+.chain-control { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; font-size: 10.5px; color: var(--muted, #73786a); margin-bottom: 10px; }
+.chain-control select { font-size: 10.5px; color: #334d35; background: #fffdf6; border: 1px solid #d9d2c1; border-radius: 4px; padding: 5px 6px; }
+.chain-control-note { margin-left: auto; color: #8a6a3c; }
+
+.chain-table-wrap { overflow-x: auto; }
+.chain-table { width: 100%; border-collapse: collapse; font-size: 10.5px; }
+.chain-table th { font-size: 9px; font-weight: 500; color: #8a9182; text-align: left; padding: 0 7px 6px; border-bottom: 1px solid var(--line, #ded7c8); white-space: nowrap; }
+.chain-table td { padding: 7px; border-bottom: 1px dashed #e6ddcb; color: var(--ink, #343e32); vertical-align: top; }
+.chain-table tr:last-child td { border-bottom: 0; }
+.chain-table td strong { display: block; font-size: 11px; }
+.chain-table td small { display: block; font-size: 9px; color: var(--muted, #73786a); margin-top: 2px; line-height: 1.5; }
+.chain-table td b { color: #4d6348; }
+.chain-table .positive { color: #4d6348; }
+.chain-table .negative { color: #a5563c; }
+
+.chain-total { font-size: 10.5px; color: var(--muted, #73786a); padding: 8px 0 2px; }
+.chain-total b { color: #4d6348; font-weight: 600; }
+.chain-warn { font-size: 9.5px; line-height: 1.65; color: #8a7a5c; margin: 8px 0 10px; }
+.chain-ask {
+  width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  background: #2f4a35; color: #f3f5e9; border: 0; border-radius: 5px; padding: 10px 12px;
+  font-size: 11px; cursor: pointer; transition: background .15s ease;
+}
+.chain-ask:hover:not(:disabled) { background: #3b5a42; }
+.chain-ask:disabled { opacity: .55; cursor: not-allowed; }
+
+.chain-peaks { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; margin: 12px 0 10px; }
+.chain-peaks > div { background: #f7f3e8; border: 1px solid #e6ddcb; border-radius: 5px; padding: 9px 10px; }
+.chain-peaks strong { display: block; font-family: "Songti SC", "Noto Serif SC", serif; font-size: 15px; color: var(--ink, #343e32); margin: 3px 0 2px; }
+.chain-peaks small { display: block; font-size: 9px; color: var(--muted, #73786a); line-height: 1.5; }
+
+.chain-service-form { display: flex; gap: 7px; margin: 12px 0 10px; }
+.chain-service-form input { flex: 1; min-width: 0; font-size: 11px; color: var(--ink, #343e32); background: #fffdf6; border: 1px solid #d9d2c1; border-radius: 4px; padding: 8px 10px; }
+.chain-service-form button { font-size: 10.5px; color: #304b30; background: #e5edcc; border: 1px solid #d7e0c8; border-radius: 4px; padding: 8px 11px; cursor: pointer; white-space: nowrap; }
+.chain-service-answer { background: #f7f3e8; border-left: 3px solid #b08a52; padding: 9px 11px; margin-bottom: 10px; }
+.chain-answer-label { font-size: 9px; color: #8a6a3c; letter-spacing: .5px; }
+.chain-service-answer p { font-size: 11px; line-height: 1.8; color: #3f4a3b; margin: 4px 0 0; white-space: pre-line; }
+.chain-escalate { display: block; font-size: 9.5px; color: #a5563c; margin-top: 5px; }
+.chain-policy-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 8px; }
+.chain-policy-chips button { font-size: 9.5px; color: #4d6348; background: #fffdf6; border: 1px solid #dbe3cd; border-radius: 10px; padding: 4px 8px; cursor: pointer; }
+.chain-policy-chips button:hover { background: #eef2e4; }
+
+.chain-deep { display: flex; align-items: center; justify-content: space-between; gap: 16px; background: #2f4a35; color: #f3f5e9; border-radius: 8px; padding: 15px 18px; margin-top: 16px; }
+.chain-deep > div { display: flex; align-items: center; gap: 11px; }
+.chain-deep-icon { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: rgba(255, 255, 255, .12); flex-shrink: 0; }
+.chain-deep h3 { font-family: "Songti SC", "Noto Serif SC", serif; font-size: 14px; margin: 0 0 3px; }
+.chain-deep p { font-size: 10px; line-height: 1.7; color: #c9d6bd; margin: 0; max-width: 620px; }
+.chain-deep .primary-button { flex-shrink: 0; }
+
+.chain-strip { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 16px; }
+.chain-strip-label { font-size: 9px; letter-spacing: 1px; color: #8a7a5c; margin-right: 2px; }
+.chain-strip button { font-size: 10px; color: #4d6348; background: #fffdf6; border: 1px solid #dbe3cd; border-radius: 10px; padding: 5px 9px; cursor: pointer; }
+.chain-strip button.deep { color: #8a6a3c; background: #f7f0e2; border-color: #e3d8c2; }
+.chain-strip button:hover { background: #eef2e4; }
+
+@media (max-width: 1200px) {
+  .chain-grid { grid-template-columns: 1fr; }
+  .chain-nodes { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+}
+@media (max-width: 820px) {
+  .chain-map-head { flex-direction: column; }
+  .chain-nodes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .chain-deep { flex-direction: column; align-items: flex-start; }
+}
+@media (max-width: 620px) {
+  .chain-grid { grid-template-columns: 1fr; }
+  .chain-nodes { grid-template-columns: 1fr; }
+  .chain-map { padding: 14px; }
+  .chain-card { padding: 13px; }
+  .chain-peaks { grid-template-columns: 1fr; }
+}

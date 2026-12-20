@@ -11,8 +11,12 @@ type Props = {
   onGoToday: () => void;
 };
 
+const EXAMPLE_DATE = new Intl.DateTimeFormat('sv-SE', {
+  timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit',
+}).format(new Date());
+
 const EXAMPLE = {
-  createdAt: '2026-12-06T13:28:25+08:00',
+  createdAt: `${EXAMPLE_DATE}T13:28:25+08:00`,
   strategy: '平衡经营',
   scenario: '日常经营',
   pricingCount: 6,
@@ -23,9 +27,9 @@ const EXAMPLE = {
   actualWaste: 0,
   note: '旧批蓝莓 26 盒按 12.94 元全部售出；新批售出 27 盒、剩 17 盒；实际只进了 8 盒蓝莓；下午下雨，门口施工，散客比预期少；当天没有报损。',
   pricing: [
-    ['蓝莓 BL-1203', '¥12.94'],
-    ['车厘子 CH-1204', '¥40.92'],
-    ['小番茄 TM-1204', '¥12.26'],
+    ['蓝莓 旧批', '¥12.94'],
+    ['车厘子 旧批', '¥40.92'],
+    ['小番茄 旧批', '¥12.26'],
   ],
   restock: '蓝莓 10 盒 · 车厘子 14 盒 · 小番茄 2 盒',
   review: '预期 ¥3,063.08，实际 ¥2,930，差 -¥133.08（-4.3%）；报损 0，与 26 盒临期蓝莓售罄一致。蓝莓实际只进 8 盒（方案 10 盒），新批剩 17 盒（方案预计 15 盒）。本会话没有单品销量单据，不能把差异归因到具体品类；下雨与施工可能有关，但不足以确认因果。下一轮先核实实余，再按低情景重算。',
@@ -33,7 +37,7 @@ const EXAMPLE = {
 
 function monthDay(value: string) {
   const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return '12.06';
+  if (Number.isNaN(date.getTime())) return '--.--';
   return date.toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit' }).replace('/', '.');
 }
 
@@ -167,6 +171,7 @@ export default function HistoryWorkspace({ records, strategyNames, scenarios, mo
                 <div>
                   <h3>{strategyNames[record.plan.strategy]}</h3>
                   <span className="history-scenario">{scenarioLabel}</span>
+                  {record.aiDecision && <span className="history-ai" title={record.aiDecision.reason}><Sparkles size={11}/>AI 建议 · {record.aiDecision.headline}</span>}
                 </div>
                 <span className={`history-status ${actual ? 'filled' : 'pending'}`}>{actual ? <><BadgeCheck size={13}/>已回填</> : <><Clock size={13}/>待回填</>}</span>
               </header>

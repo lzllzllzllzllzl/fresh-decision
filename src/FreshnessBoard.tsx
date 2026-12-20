@@ -35,7 +35,7 @@ export default function FreshnessBoard({ snapshot, plan, productId, selectedBatc
           const urgent = days <= 1;
           const panels = Math.min(days, 7);
           return <button key={row.batchId} className={`paper-batch ${urgent ? 'is-urgent' : ''} ${days === 0 ? 'is-expired' : ''} ${selected ? 'is-selected' : ''}`} onClick={() => onSelect(product.id, row.batchId)} aria-pressed={selected} aria-label={`${product.name} ${row.batchId}，${row.quantity}${product.unit}，${freshnessLabel(row.daysLeft)}，${blocked ? '库存与价格待确认' : `预计今日售出${row.estimatedSold}${product.unit}，今日后预计剩${row.remaining}${product.unit}，建议价${row.suggestedPrice.toFixed(2)}元每${product.unit}`}，查看依据`}>
-            <div className="paper-batch-top"><span><b>{row.ageDays === 0 ? '新批' : '旧批'}</b> {row.batchId}</span><strong>{row.quantity} {product.unit}</strong></div>
+            <div className="paper-batch-top"><span><b>{row.ageDays === 0 ? '新批' : '旧批'}</b> {row.batchId}</span><strong><small>剩</small> {row.quantity} {product.unit}</strong></div>
             <div className="batch-calendar" aria-hidden="true">
               {days === 0 ? <span className="expired-sheet">可售期已结束 · 请核对品质</span> : <div className="accordion-days">{Array.from({ length: panels }, (_, day) => <span className={`day-fold ${day === 0 ? 'is-today' : ''}`} key={day} style={{ '--fold-index': day } as CSSProperties}><small>{day === 0 ? '今天' : calendarDay(snapshot.store.date, day)}</small><b>{day + 1}</b></span>)}{days > panels && <span className="fold-overflow">+{days - panels} 天</span>}</div>}
             </div>

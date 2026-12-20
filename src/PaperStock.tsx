@@ -68,7 +68,7 @@ export default function PaperStock({ productId, quantity, sold, remaining, unit,
       {hidden > 0 && <text x="203" y="24" textAnchor="end" fontSize="8" fill="#8f8b76">+{hidden}</text>}
     </svg>
     <div className="paper-stock-meta">
-      <span>存量 {quantity} {unit}{hidden > 0 ? ` · 另 ${hidden} 格` : ''}</span>
+      <span>在库 {quantity} {unit}{hidden > 0 ? ` · 另 ${hidden} 格` : ''}</span>
       <b>{stateLabel}</b>
     </div>
   </div>;

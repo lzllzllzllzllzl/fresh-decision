@@ -19,9 +19,15 @@ export default async function handler(req: ApiRequest, res: ServerResponse) {
     if (req.method === 'POST') {
       const c = contextSchema.parse(await body(req));
       if(c.scenario==='tool-error')return respond(res,409,{error:'库存工具失败，暂不能采用依赖库存的方案'});
-      const plan = computePlan(await readSnapshot(c.scenario), c.strategy, c.budget,c.demandLevel);
+      const snapshot = await readSnapshot(c.scenario);
+      // 带 AI 决策时以决策里的杠杆为准，保证存下来的方案和 AI 的选择一致。
+      const plan = c.aiDecision
+        ? computePlan(snapshot, c.aiDecision.levers.pricing, c.budget, c.aiDecision.levers.demandLevel, { bufferPct: c.aiDecision.levers.bufferPct })
+        : c.bufferPct === undefined
+          ? computePlan(snapshot, c.strategy, c.budget, c.demandLevel)
+          : computePlan(snapshot, c.strategy, c.budget, c.demandLevel, { bufferPct: c.bufferPct });
       const id = randomUUID();
-      await database().query('INSERT INTO action_records(id,session_id,scenario,plan) VALUES($1,$2,$3,$4::jsonb)', [id,c.sessionId,c.scenario,JSON.stringify(plan)]);
+      await database().query('INSERT INTO action_records(id,session_id,scenario,plan,ai_decision) VALUES($1,$2,$3,$4::jsonb,$5::jsonb)', [id,c.sessionId,c.scenario,JSON.stringify(plan),c.aiDecision?JSON.stringify(c.aiDecision):null]);
       return respond(res,201,{ id, records: await executionHistory(c.sessionId) });
     }
     if (req.method === 'PATCH') {

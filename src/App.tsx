@@ -1,21 +1,36 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import { ArrowDownRight, ArrowRight, Check, ChevronDown, ChevronRight, CircleHelp, ClipboardList, CornerDownLeft, Leaf, Package, RefreshCw, ScanLine, Send, Settings2, ShoppingBag, Sparkles, Sun, Upload, X } from 'lucide-react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowDownRight, ArrowRight, Check, ChevronDown, ChevronRight, CircleHelp, ClipboardList, CornerDownLeft, Database, Leaf, Package, RefreshCw, ScanLine, Send, Settings2, ShoppingBag, Sparkles, Sun, Upload, Workflow, X } from 'lucide-react';
 import { applyScenario, createDemoSnapshot } from './lib/demo';
 import { computePlan } from './lib/planner';
-import type { ActionRecord, ChatMessage, ChatResult, DailyPlan, DemandLevel, Scenario, Snapshot, Strategy, ToolTrace } from './lib/types';
+import type { ActionRecord, ChatMessage, ChatResult, DailyPlan, DecisionResult, DemandLevel, PlanLevers, Scenario, Snapshot, Strategy, ToolTrace } from './lib/types';
 import { summarizeImports, type SalesImport } from './lib/receipts';
 import SalesWorkspace from './SalesWorkspace';
 import FreshnessBoard from './FreshnessBoard';
 import HistoryWorkspace from './HistoryWorkspace';
+import ChainWorkspace from './ChainWorkspace';
+import DataWorkspace from './DataWorkspace';
+import { BatchStockCard, BatchStockStrip } from './BatchStock';
+import WriteProposalCard from './WriteProposalCard';
+import AiDecisionCard from './AiDecisionCard';
+import { bufferOptions, bufferLabel as leverBufferLabel, generateCandidates, leverSummary } from './lib/decision';
+import { getWriteToken, setWriteToken } from './lib/writeClient';
 
 type AIResult = ChatResult & { plan?: DailyPlan; dashboard?: { headline:string; reason:string; watch:string } };
 const API_BASE = (import.meta.env.VITE_API_BASE || '').replace(/\/$/, '');
 const apiUrl = (path: string) => `${API_BASE}${path}`;
 const PriceChart = lazy(()=>import('./Chart'));
 const money = (n: number) => n.toLocaleString('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:2});
+const weekdayNames = ['周日','周一','周二','周三','周四','周五','周六'];
+const monthDay = (date: string) => date.slice(5).replace('-', ' / ');
+const storeDateLabel = (date: string) => {
+  const [year, month, day] = date.split('-').map(Number);
+  const weekday = weekdayNames[new Date(`${date}T00:00:00Z`).getUTCDay()];
+  return `${year} 年 ${month} 月 ${day} 日 · ${weekday}`;
+};
+const lastDayBlueberry = (plan: DailyPlan) => plan.pricing.find(row => row.productId === 'blueberry' && row.daysLeft === 0);
 const strategyNames: Record<Strategy,string> = {steady:'少让价',balanced:'平衡经营',clearance:'优先去库存'};
 const scenarios: { id:Scenario; label:string; detail:string }[] = [
-  {id:'base',label:'日常经营',detail:'12 月 6 日，上午库存快照'},
+  {id:'base',label:'日常经营',detail:'今日上午库存快照'},
   {id:'market-drop',label:'蓝莓行情下调',detail:'蓝莓参考价由 ¥19.90 下调到 ¥15.90'},
   {id:'new-order',label:'新增团购订单',detail:'明日增加 35 盒蓝莓订单，要求新鲜批次'},
   {id:'data-short',label:'销售数据不足',detail:'蓝莓仅保留 3 天历史销量，预测依据减少'},
@@ -45,8 +60,11 @@ export default function App() {
   const [demandLevel,setDemandLevel] = useState<DemandLevel>('base');
   const [productId,setProductId] = useState('blueberry');
   const [tab,setTab] = useState('today');
-  const [summary,setSummary] = useState<AIResult|null>(null);
-  const [summaryLoading,setSummaryLoading] = useState(false);
+  // AI 经营决策：decision 是 AI 在候选里选出的杠杆和理由；manual 表示店主手动改过杠杆。
+  const [decision,setDecision] = useState<DecisionResult|null>(null);
+  const [decisionLoading,setDecisionLoading] = useState(true);
+  const [bufferPct,setBufferPct] = useState(0.08);
+  const [manual,setManual] = useState(false);
   const [messages,setMessages] = useState<(ChatMessage & {result?:AIResult})[]>([]);
   const [input,setInput] = useState('');
   const [chatBusy,setChatBusy] = useState(false);
@@ -61,48 +79,78 @@ export default function App() {
   const [showSettings,setShowSettings] = useState(false);
   const [salesRecords,setSalesRecords] = useState<SalesImport[]>([]);
   const [dataVersion,setDataVersion] = useState(0);
-  const summaryVersion = useRef(0);
+  const [configVersion,setConfigVersion] = useState(0);
+  const [dataTableRequest,setDataTableRequest] = useState<{name:string;nonce:number}|null>(null);
+  const decisionVersion = useRef(0);
+  const manualRef = useRef(false);
   const chatEnd = useRef<HTMLDivElement>(null);
-  const plan = computePlan(snapshot,strategy,budget,demandLevel);
-  const allPlans = (['steady','balanced','clearance'] as const).map(s => computePlan(snapshot,s,budget,demandLevel));
+  // 三个杠杆决定方案：让价力度（strategy）、明日缓冲、需求情景。数字永远由 computePlan 计算，AI 只选杠杆。
+  const levers: PlanLevers = { pricing: strategy, bufferPct, demandLevel };
+  const plan = computePlan(snapshot,strategy,budget,demandLevel,{bufferPct});
+  const allPlans = (['steady','balanced','clearance'] as const).map(s => computePlan(snapshot,s,budget,demandLevel,{bufferPct}));
+  const candidates = useMemo(()=>generateCandidates(snapshot,budget),[snapshot,budget]);
   const blocked = scenario === 'tool-error';
-  const context = {scenario,strategy,budget,demandLevel,sessionId};
+  const context = {scenario,strategy,budget,demandLevel,bufferPct,sessionId,...(decision&&!manual?{aiDecision:decision.decision}:{})};
   const totalStock = snapshot.batches.reduce((s,b)=>s+b.quantity,0);
   const priority = plan.pricing.filter(p=>p.daysLeft===0);
   const currentScenario = scenarios.find(s=>s.id===scenario)!;
   const currentProduct = snapshot.products.find(p=>p.id===productId)!;
   const todayRows = plan.pricing.filter(p=>p.productId===productId);
-  const baseline = computePlan(createDemoSnapshot(),strategy,budget,demandLevel);
+  // 两张决策卡按水果对齐：左侧每个分组对应右侧一行补货，没有在库批次的品类留一行占位。
+  const pricingGroups = plan.restock.map(r => ({ productId: r.productId, name: r.name, rows: plan.pricing.filter(p => p.productId === r.productId) }));
+  const baseline = computePlan(createDemoSnapshot(),strategy,budget,demandLevel,{bufferPct});
   const beforeRestock = baseline.restock.reduce((s,r)=>s+r.suggestedQuantity,0);
   const nowRestock = plan.restock.reduce((s,r)=>s+r.suggestedQuantity,0);
   const actualSales=summarizeImports(salesRecords,snapshot.store.date);
-  const tabTitle=({today:'今日经营',inventory:'批次库存',sales:'销售录入',history:'经营记录'} as Record<string,string>)[tab];
+  const tabTitle=({today:'今日经营',chain:'全链路',data:'数据底表',inventory:'批次库存',sales:'销售录入',history:'经营记录'} as Record<string,string>)[tab];
   const recentDates=[...new Set(snapshot.sales.map(s=>s.date))].sort().slice(-7);
   const recentRevenue=recentDates.map(date=>({date,value:snapshot.sales.filter(s=>s.date===date).reduce((sum,s)=>sum+s.quantity*s.price,0)}));
   const recentMax=Math.max(1,...recentRevenue.map(r=>r.value));
 
   useEffect(() => {
     const controller = new AbortController();
-    setLoading(true); setSummary(null); setLoaded(false); setMessages([]);
+    setLoading(true); setDecision(null); setLoaded(false);
     fetch(apiUrl(`/api/snapshot?scenario=${scenario}`),{signal:controller.signal}).then(r=>r.json()).then(d=>{
       if(!d.snapshot)throw new Error('数据不可用');
       setSnapshot(d.snapshot);setLoaded(true);
     }).catch(e=>{if(e.name!=='AbortError'){setNotice('数据库暂时未响应，正在显示本地缓存估算。');setLoaded(true);setSnapshot(applyScenario(createDemoSnapshot(),scenario));}}).finally(()=>{if(!controller.signal.aborted)setLoading(false);});
     return ()=>controller.abort();
   },[scenario,dataVersion]);
+  useEffect(()=>{setMessages([]);},[scenario]);
   useEffect(()=>{ api<{records:ActionRecord[]}>(apiUrl(`/api/actions?sessionId=${sessionId}`)).then(r=>setRecords(r.records)).catch(()=>{}); },[sessionId]);
   useEffect(()=>{api<{records:SalesImport[]}>(apiUrl(`/api/sales?sessionId=${sessionId}`)).then(r=>setSalesRecords(r.records)).catch(()=>{});},[sessionId]);
+  // 换情景时回到 AI 的建议；手动调整只在当前情景内保留。
+  useEffect(()=>{manualRef.current=false;setManual(false);},[scenario]);
+  // 请求 AI 经营决策：打开页面、改预算、切情景或数据刷新时各一次。手动调整过就不覆盖店主的杠杆。
   useEffect(()=>{
-    if(!loaded || loading)return;
-    const version = ++summaryVersion.current;
+    if(!loaded || loading || blocked)return;
+    const version = ++decisionVersion.current;
     const controller = new AbortController();
-    setSummaryLoading(true);setSummary(null);
-    fetch(apiUrl('/api/chat'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...context,summary:true,messages:[{role:'user',content:'根据今天的数据，生成经营看板摘要；说明今日批次定价与次日补货如何联动。'}]}),signal:controller.signal}).then(r=>r.json()).then(result=>{if(version===summaryVersion.current)setSummary(result);}).catch(e=>{if(e.name!=='AbortError')setSummary({content:'每日摘要暂时不可用，可先查看规则计算的两张决策卡。',traces:[],model:'deepseek-flash',status:'degraded'});}).finally(()=>{if(version===summaryVersion.current)setSummaryLoading(false);});
+    setDecisionLoading(true);
+    fetch(apiUrl('/api/plan'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({scenario,budget,demandLevel}),signal:controller.signal})
+      .then(r=>r.json()).then((result:DecisionResult&{error?:string})=>{
+        if(version!==decisionVersion.current)return;
+        if(!result?.decision)throw new Error(result?.error||'决策暂时不可用');
+        setDecision(result);
+        if(!manualRef.current){setStrategy(result.decision.levers.pricing);setDemandLevel(result.decision.levers.demandLevel);setBufferPct(result.decision.levers.bufferPct);}
+      }).catch(e=>{if(e.name!=='AbortError'&&version===decisionVersion.current)setDecision(null);})
+      .finally(()=>{if(version===decisionVersion.current)setDecisionLoading(false);});
     return ()=>controller.abort();
-  },[loaded,loading,scenario,strategy,budget,demandLevel]);
+  },[loaded,loading,blocked,scenario,budget,dataVersion]);
   useEffect(()=>{chatEnd.current?.scrollIntoView({behavior:'smooth',block:'nearest'});},[messages,chatBusy]);
   useEffect(()=>{if(!notice)return;const t=setTimeout(()=>setNotice(''),7000);return()=>clearTimeout(t);},[notice]);
 
+  function chooseLevers(patch: Partial<PlanLevers>) {
+    manualRef.current=true;setManual(true);
+    if(patch.pricing)setStrategy(patch.pricing);
+    if(patch.bufferPct!==undefined)setBufferPct(patch.bufferPct);
+    if(patch.demandLevel)setDemandLevel(patch.demandLevel);
+  }
+  function restoreAi() {
+    if(!decision)return;
+    manualRef.current=false;setManual(false);
+    setStrategy(decision.decision.levers.pricing);setDemandLevel(decision.decision.levers.demandLevel);setBufferPct(decision.decision.levers.bufferPct);
+  }
   async function send(text = input) {
     if(!text.trim()||chatBusy||loading)return;
     const next = [...messages,{role:'user' as const,content:text.trim()}];
@@ -111,13 +159,17 @@ export default function App() {
       const result = await api<AIResult>(apiUrl('/api/chat'),{...context,messages:next.slice(-10).map(({role,content})=>({role,content}))});
       if(result.plan && result.plan.budget!==budget)setBudget(result.plan.budget);
       if(result.plan && result.plan.demandLevel!==demandLevel)setDemandLevel(result.plan.demandLevel);
+      if(result.decision){
+        manualRef.current=false;setManual(false);setDecision(result.decision);
+        setStrategy(result.decision.decision.levers.pricing);setDemandLevel(result.decision.decision.levers.demandLevel);setBufferPct(result.decision.decision.levers.bufferPct);
+      }
       setMessages([...next,{role:'assistant',content:result.content,result}]);
     }catch(e){setMessages([...next,{role:'assistant',content:e instanceof Error?e.message:'AI 服务暂时不可用，请重试。'}]);}
     finally{setChatBusy(false);}
   }
   async function adopt() {
     setSaving(true);
-    try{const result=await api<{records:ActionRecord[]}>(apiUrl('/api/actions'),context);setRecords(result.records);setNotice('方案已保存。记录了本次采用的批次价格与采购量。');}
+    try{const result=await api<{records:ActionRecord[]}>(apiUrl('/api/actions'),context);setRecords(result.records);setNotice(decision&&!manual?'方案已保存。记录了 AI 的选择、理由和本次采用的批次价格与采购量。':'方案已保存。记录了本次采用的批次价格与采购量。');}
     catch(e){setNotice(e instanceof Error?e.message:'保存失败');}finally{setSaving(false);}
   }
   async function saveFeedback() {
@@ -137,61 +189,69 @@ export default function App() {
       <div className="store-label"><span className="store-avatar">青</span><div>青禾水果店<small>单店 · 水果零售</small></div><ChevronDown size={14}/></div>
       <nav aria-label="主导航">
         <button className={tab==='today'?'active':''} onClick={()=>setTab('today')}><Sun size={19}/>今日经营<span className="nav-dot"/></button>
+        <button className={tab==='chain'?'active':''} onClick={()=>setTab('chain')}><Workflow size={19}/>全链路<span className="nav-new">6</span></button>
+        <button className={tab==='data'?'active':''} onClick={()=>setTab('data')}><Database size={19}/>数据底表<span className="nav-new">写入</span></button>
         <button className={tab==='inventory'?'active':''} onClick={()=>setTab('inventory')}><Package size={19}/>批次库存<span className="nav-count">{snapshot.batches.length}</span></button>
         <button className={tab==='sales'?'active':''} onClick={()=>setTab('sales')}><ScanLine size={19}/>销售录入<span className="nav-new">AI</span></button>
         <button className={tab==='history'?'active':''} onClick={()=>setTab('history')}><ClipboardList size={19}/>经营记录</button>
       </nav>
-      <div className="side-note"><span className="tiny-label">销售数据</span><p>拍下售货单，<br/>让今天的生意有记录。</p><button className="side-upload" onClick={()=>setTab('sales')}><Upload size={15}/>上传销售单<ArrowRight size={13}/></button></div>
+      <div className="side-note"><span className="tiny-label">写入数据</span><p>录销售、改配置，<br/>先预览再确认。</p><button className="side-upload" onClick={()=>setTab('sales')}><Upload size={15}/>录入销售流水<ArrowRight size={13}/></button><button className="side-upload" onClick={()=>{setDataTableRequest({name:'customer_segments',nonce:Date.now()});setTab('data');}}><Database size={15}/>修改经营配置<ArrowRight size={13}/></button></div>
       <div className="sidebar-bottom"><button onClick={()=>setShowSettings(true)}><Settings2 size={17}/>经营约束</button><a href={`${import.meta.env.BASE_URL}framework/framework.html`} target="_blank" rel="noreferrer"><CircleHelp size={17}/>产品说明<ArrowRight size={14}/></a><div className="demo-label"><span/>Neon 数据库 · 实时同步</div></div>
     </aside>
     <div className="workspace">
-      <header className="topbar"><div><span className="breadcrumb">青禾水果店</span><ChevronRight size={13}/><span>{tabTitle}</span></div><div className="date-status"><span className={`status-dot ${snapshot.source==='neon'?'':'offline'}`}/>{loading?'读取数据…':snapshot.source==='neon'?'Neon 数据库已连接':'数据库未连接'}<span className="top-date">2026 年 12 月 6 日 · 周日</span></div></header>
+      <header className="topbar"><div><span className="breadcrumb">青禾水果店</span><ChevronRight size={13}/><span>{tabTitle}</span></div><div className="date-status"><span className={`status-dot ${snapshot.source==='neon'?'':'offline'}`}/>{loading?'读取数据…':snapshot.source==='neon'?'Neon 数据库已连接':'数据库未连接'}<span className="top-date">{storeDateLabel(snapshot.store.date)}</span></div></header>
       <main className="main-grid">
         <div className="main-column">
-          <div className="page-title"><div><div className="eyebrow">QINGHE FRUIT MARKET <span>实时经营数据</span></div><h1>{tabTitle}<span className="title-period">.</span></h1><p>{tab==='today'?'看清每一批水果，安排今天的售价和明天的进货。':tab==='inventory'?'按批次看数量、品质与剩余可售时间。':tab==='sales'?'上传售货单或销售汇总，核对后保存成可用数据。':'记录采用的方案，用实际经营结果复盘。'}</p></div>{tab!=='history'&&<button className="quiet-button" onClick={()=>setShowSettings(true)}><Settings2 size={15}/>预算 ¥{budget.toLocaleString()}</button>}</div>
+          <div className="page-title"><div><div className="eyebrow">QINGHE FRUIT MARKET <span>实时经营数据</span></div><h1>{tabTitle}<span className="title-period">.</span></h1><p>{tab==='today'?'看清每一批水果，安排今天的售价和明天的进货。':tab==='chain'?'选品、投放、获客、客服、交易、库存，一条链路六个节点。':tab==='data'?'实时查看 Neon 底表；选品、投放、客群、客服四张配置表可以在这里改，先预览再确认写入。':tab==='inventory'?'按批次看数量、品质与剩余可售时间。':tab==='sales'?'上传售货单或销售汇总，核对后保存，再写入实际流水。':'记录采用的方案，用实际经营结果复盘。'}</p></div>{tab!=='history'&&<button className="quiet-button" onClick={()=>setShowSettings(true)}><Settings2 size={15}/>预算 ¥{budget.toLocaleString()}</button>}</div>
           {(tab==='today'||tab==='inventory')&&<div className="scenario-strip"><div><span className="scenario-icon"><RefreshCw size={15} className={loading?'spin':''}/></span><span>经营情景</span></div><select aria-label="经营情景" value={scenario} disabled={chatBusy} onChange={e=>setScenario(e.target.value as Scenario)}>{scenarios.map(s=><option value={s.id} key={s.id}>{s.label}</option>)}</select><span className="scenario-description">{currentScenario.detail}</span></div>}
+          {tab==='today' && <div className="chain-strip"><span className="chain-strip-label">全链路</span>{['选品','投放','获客','客服','交易','库存'].map(label => <button key={label} className={label==='交易'||label==='库存'?'deep':''} onClick={()=>setTab('chain')}>{label}</button>)}<button onClick={()=>setTab('chain')}>看六节点<ArrowRight size={12}/></button></div>}
           {tab==='today' && <>
             <FreshnessBoard snapshot={snapshot} plan={plan} productId={productId} selectedBatch={selectedBatch} blocked={blocked} onSelect={(product,batch)=>{setProductId(product);setSelectedBatch(selectedBatch===batch?null:batch);}} onOpen={()=>document.querySelector('.batch-section')?.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth',block:'start'})}/>
-            <section className={`brief ${blocked?'blocked':''}`}>
-              <div className="brief-heading"><span className="ai-label"><Sparkles size={15}/>今日经营提示</span><span className="brief-source">{summaryLoading?'DeepSeek 正在分析…':summary?.status==='ok'?'DeepSeek · 已完成分析':'规则估算 · AI 摘要待更新'}</span></div>
-              <h2>{blocked?'库存查询失败，请先确认库存':summary?.dashboard?.headline || '今天先处理 26 盒临期蓝莓'}</h2>
-              <p>{blocked?'库存事实尚未确认，今日定价与次日采购建议已暂停。可在右侧提问查看失败工具的证据。':summary?.dashboard?.reason || plan.recommendation}</p>
-              <div className="brief-bottom"><span><span className="status-dot"/>{blocked?'待核对库存':summary?.dashboard?.watch || '采购前请现场确认批次品质，需求区间为预测估算。'}</span><button onClick={()=>void send('为什么今天先处理这批蓝莓？请查数据解释定价与补货的关系。')}>看看依据<ArrowRight size={14}/></button></div>
-              {summary?.traces.length ? <details className="summary-evidence"><summary>本次摘要的工具依据 · {summary.traces.length} 次调用</summary><TraceList traces={summary.traces}/></details> : null}
-            </section>
-            {scenario!=='base' && !blocked && <div className="change-line"><RefreshCw size={14}/><span>{currentScenario.detail}。{scenario==='new-order'?`明日新增采购从 ${beforeRestock} 盒调整为 ${nowRestock} 盒。`:scenario==='market-drop'?`旧批蓝莓建议价从 ¥${money(baseline.pricing.find(p=>p.batchId==='BL-1203')!.suggestedPrice)} 调整为 ¥${money(plan.pricing.find(p=>p.batchId==='BL-1203')!.suggestedPrice)}。`:'蓝莓样本不足，补货已取消额外缓冲。'}</span></div>}
+            <AiDecisionCard decision={decision} loading={decisionLoading&&!blocked} blocked={blocked} manual={manual} plan={plan} levers={levers} candidates={candidates} onRestore={restoreAi} onAsk={()=>void send('你为什么选这个方案？比较了哪些做法，为什么不选另一种？')}/>
+
+            {scenario!=='base' && !blocked && <div className="change-line"><RefreshCw size={14}/><span>{currentScenario.detail}。{scenario==='new-order'?`明日新增采购从 ${beforeRestock} 盒调整为 ${nowRestock} 盒。`:scenario==='market-drop'?`旧批蓝莓建议价从 ¥${money(lastDayBlueberry(baseline)?.suggestedPrice ?? 0)} 调整为 ¥${money(lastDayBlueberry(plan)?.suggestedPrice ?? 0)}。`:'蓝莓样本不足，补货已取消额外缓冲。'}</span></div>}
             <div className="metrics">
-              <div><span>当前在库</span><strong>{totalStock}<small>盒</small></strong><p>{snapshot.products.length} 个品类 · {snapshot.batches.length} 个批次</p></div>
+              <div><span>当前在库</span><strong>{totalStock}<small>盒</small></strong><p>{snapshot.products.length} 个品类 · {snapshot.batches.length} 个批次 · {snapshot.products.map(p=>`${p.name} ${snapshot.batches.filter(b=>b.productId===p.id).reduce((sum,b)=>sum+b.quantity,0)}`).join(' / ')}</p></div>
               <div><span>今天到期</span><strong className="urgent-number">{priority.reduce((s,p)=>s+p.quantity,0)}<small>盒</small></strong><p>蓝莓旧批 · 优先销售</p></div>
               <div><span>预计今日销售额<small className="estimate-tag">估算</small></span><strong>{blocked?'—':`¥${money(plan.estimatedTodayRevenue)}`}</strong><p>价格与预计销量联动计算</p></div>
               <div><span>明日新增采购</span><strong>{blocked?'—':`¥${money(plan.purchaseAmount)}`}</strong><p>{blocked?'暂停建议':`${nowRestock} 盒 · 已扣除在途货`}</p></div>
             </div>
-            <section className="sales-entry-banner"><span className="sales-banner-icon"><ScanLine size={25}/></span><div><span>今日实际销售</span><strong>{actualSales.amount===null?'还没录入今天的销售数据':`¥${money(actualSales.amount)}`}</strong><p>{actualSales.amount===null?'上传售货单，AI 识别后核对入库；也可直接填写销售额。':actualSales.note}</p></div><button onClick={()=>setTab('sales')}><Upload size={16}/>{actualSales.amount===null?'上传售货单':'管理销售记录'}<ArrowRight size={16}/></button></section>
+            <section className="sales-entry-banner"><span className="sales-banner-icon"><ScanLine size={25}/></span><div><span>今日实际销售</span><strong>{actualSales.amount===null?'还没录入今天的销售数据':`¥${money(actualSales.amount)}`}</strong><p>{actualSales.amount===null?'上传售货单，AI 识别后核对保存，再写入实际流水；也可直接填写销售额。':`${actualSales.note}；写入实际流水后预测才会用它。`}</p></div><button onClick={()=>setTab('sales')}><Upload size={16}/>{actualSales.amount===null?'上传售货单':'管理销售记录'}<ArrowRight size={16}/></button></section>
             <section className="batch-section">
               <div className="section-heading"><div><span className="section-number">01</span><h2>同一种水果，不同批次不同价</h2></div><span className="subtle">按新鲜度与剩余可售时间</span></div>
               <div className="product-tabs">{snapshot.products.map(p=><button onClick={()=>{setProductId(p.id);setSelectedBatch(null);}} className={productId===p.id?'selected':''} key={p.id}>{p.name}<small>{snapshot.batches.filter(b=>b.productId===p.id).reduce((s,b)=>s+b.quantity,0)} 盒</small></button>)}<span>{currentProduct.spec}</span></div>
-              <div className="chart-layout"><div>{blocked?<div className="chart-unavailable">库存工具失败，暂停价格曲线与建议</div>:<Suspense fallback={<div className="chart-unavailable">加载批次价格曲线…</div>}><PriceChart snapshot={snapshot} plan={plan} productId={productId}/></Suspense>}<p className="chart-caption">今天为建议价格；其余日期为按货龄推算的建议价。</p></div><div className="batch-inspector">{todayRows.map(r=><button onClick={()=>setSelectedBatch(selectedBatch===r.batchId?null:r.batchId)} key={r.batchId} className={selectedBatch===r.batchId?'chosen':''}><div><span className={`quality-label ${r.daysLeft===0?'urgent':''}`}>{r.daysLeft===0?'今天最后可售':r.ageDays===0?'今日新到':`还可售 ${r.daysLeft+1} 天`}</span><span>{r.quantity} 盒</span></div><div className="batch-price"><span>{r.batchId}<small>{r.ageDays} 天货龄</small></span><strong>{blocked?'—':`¥${money(r.suggestedPrice)}`}<small>/ 盒</small></strong></div>{selectedBatch===r.batchId && <p>{r.reason}{!blocked&&<><br/>预计售出 {r.estimatedSold} 盒，剩余 {r.remaining} 盒。</>}</p>}</button>)}<div className="inspector-note"><ArrowDownRight size={14}/>先卖旧批，新批保留合理售价</div></div></div>
+              <BatchStockStrip snapshot={snapshot} plan={plan} productId={productId} selectedBatch={selectedBatch} onSelect={(product,batch)=>{setProductId(product);setSelectedBatch(batch);}}/>
+              <div className="chart-layout stock-layout"><div>{blocked?<div className="chart-unavailable">库存工具失败，暂停价格曲线与建议</div>:<Suspense fallback={<div className="chart-unavailable">加载批次价格曲线…</div>}><PriceChart snapshot={snapshot} plan={plan} productId={productId}/></Suspense>}<p className="chart-caption">今天为建议价格；其余日期为按货龄推算的建议价。</p></div><div className="batch-inspector stock-inspector">{todayRows.map(r=><BatchStockCard key={r.batchId} row={r} chosen={selectedBatch===r.batchId} blocked={blocked} onClick={()=>setSelectedBatch(selectedBatch===r.batchId?null:r.batchId)}/>)}<div className="inspector-note"><ArrowDownRight size={14}/>先卖旧批，新批保留合理售价</div></div></div>
             </section>
-            <div className="section-heading decision-title"><div><span className="section-number">02</span><h2>今天怎么卖，明天怎么进</h2></div><div className="strategy-picker">{(['steady','balanced','clearance'] as const).map(s=><button className={strategy===s?'selected':''} onClick={()=>setStrategy(s)} key={s}>{strategyNames[s]}</button>)}</div></div>
-            <div className="demand-control"><span>明日散客需求情景</span><select aria-label="明日需求情景" value={demandLevel} disabled={chatBusy} onChange={e=>setDemandLevel(e.target.value as DemandLevel)}><option value="low">需求偏低</option><option value="base">基准需求</option><option value="high">需求偏高</option></select><small>已确认订单不随情景减少</small></div>
+            <div className="section-heading decision-title"><div><span className="section-number">02</span><h2>今天怎么卖，明天怎么进</h2></div><div className="strategy-picker">{(['steady','balanced','clearance'] as const).map(s=><button className={strategy===s?'selected':''} onClick={()=>chooseLevers({pricing:s})} key={s}>{strategyNames[s]}</button>)}</div></div>
+            <div className="demand-control"><span>明日散客需求情景</span><select aria-label="明日需求情景" value={demandLevel} disabled={chatBusy} onChange={e=>chooseLevers({demandLevel:e.target.value as DemandLevel})}><option value="low">需求偏低</option><option value="base">基准需求</option><option value="high">需求偏高</option></select><span>明日缓冲</span><select aria-label="明日缓冲" value={bufferPct} disabled={chatBusy} onChange={e=>chooseLevers({bufferPct:Number(e.target.value)})}>{!bufferOptions.includes(bufferPct as 0 | 0.08 | 0.15)&&<option value={bufferPct}>{leverBufferLabel(bufferPct)}</option>}{bufferOptions.map(value=><option key={value} value={value}>{leverBufferLabel(value)}</option>)}</select><small>已确认订单不随情景减少</small></div>
+            <div className="lever-note">{manual&&decision?.source==='deepseek'
+              ?<span className="lever-manual">已手动调整 AI 建议（AI 原本选的是 {leverSummary(decision.decision.levers)}）<button onClick={restoreAi}>恢复 AI 建议</button></span>
+              :decision?.source==='deepseek'
+                ?<span className="lever-ai"><Sparkles size={12}/>AI 选择了：{leverSummary(levers)}。三个下拉都可以手动改。</span>
+                :decision
+                  ?<span className="lever-rules"><Sparkles size={12}/>AI 未连接，按规则建议：{leverSummary(levers)}。三个下拉都可以手动改。</span>
+                  :null}</div>
             <div className={`decision-grid ${blocked?'suspended':''}`}>
-              <section className="decision-card"><div className="card-title"><span className="card-icon"><ShoppingBag size={18}/></span><div><h3>今日定价卡</h3><p>12 / 06 · 先卖临期批次</p></div><span className="unit-label">元 / 盒</span></div><div className="pricing-list">{plan.pricing.map(r=><div className="pricing-item" key={r.batchId}><div><strong>{r.name}<span className={r.daysLeft===0?'batch-tag urgent':'batch-tag'}>{r.daysLeft===0?'临期':r.ageDays===0?'新批':'旧批'}</span></strong><small>{r.batchId} · {r.quantity} 盒</small></div><div className="price-change">{r.suggestedPrice!==r.currentPrice && <del>¥{money(r.currentPrice)}</del>}<strong>{blocked?'—':`¥${money(r.suggestedPrice)}`}</strong></div></div>)}</div><div className="card-foot">今天到期的余货，不能留作明日销售。</div></section>
-              <section className="decision-card restock-card"><div className="card-title"><span className="card-icon"><Package size={18}/></span><div><h3>次日补货卡</h3><p>12 / 07 · 扣除余货与在途</p></div><span className="unit-label">盒</span></div><div className="restock-list">{plan.restock.map(r=><div key={r.productId} className="restock-item"><div className="restock-line"><strong>{r.name}</strong><span>建议新增 <b>{blocked?'—':r.suggestedQuantity}</b> 盒</span></div><div className="demand-bar"><span style={{width:`${Math.min(100,100*r.usableCarryover/Math.max(1,r.demandBase))}%`}}/><i style={{width:`${Math.min(100,100*r.incoming/Math.max(1,r.demandBase))}%`}}/></div><p>预计需求 {r.demandLow}–{r.demandHigh} <span>·</span> 适销余货 {r.usableCarryover} <span>·</span> 在途 {r.incoming}</p><p className="restock-formula">{r.selectedDemand} 需求 + {r.safetyBuffer} 缓冲 − {r.usableCarryover} 余货 − {r.incoming} 在途{r.desiredQuantity!==r.suggestedQuantity?' · 预算或容量限制':''}</p>{r.confirmedOrders>0 && <small className="order-note">含新鲜批次团购 {r.confirmedOrders} 盒，另检查品质缺口</small>}</div>)}</div><div className="purchase-total"><span>新增采购合计<small>预算 ¥{budget.toLocaleString()}</small></span><strong>{blocked?'—':`¥${money(plan.purchaseAmount)}`}</strong></div><div className="card-foot">需求区间为预测估算；采购量不小于零，另检查品质与预算。</div></section>
+              <section className="decision-card"><div className="card-title"><span className="card-icon"><ShoppingBag size={18}/></span><div><h3>今日定价卡</h3><p>{monthDay(plan.date)} · 先卖临期批次</p></div><span className="unit-label">元 / 盒</span></div><div className="pricing-list">{pricingGroups.map(group=><div className={`pricing-group ${group.rows.length?'':'is-empty'}`} key={group.productId}>{group.rows.length?group.rows.map(r=><div className="pricing-item" key={r.batchId}><div><strong>{r.name}<span className={r.daysLeft===0?'batch-tag urgent':'batch-tag'}>{r.daysLeft===0?'临期':r.ageDays===0?'新批':'旧批'}</span></strong><small>{r.batchId} · 剩 {r.quantity} 盒</small></div><div className="price-change">{r.suggestedPrice!==r.currentPrice && <del>¥{money(r.currentPrice)}</del>}<strong>{blocked?'—':`¥${money(r.suggestedPrice)}`}</strong></div></div>):<p>{group.name}今天没有在库批次</p>}</div>)}</div><div className="purchase-total"><span>预计今日销售额<small>{blocked?'价格和销量待确认':`预计毛利 ¥${money(plan.estimatedTodayGrossProfit)} · 到期余货 ${plan.expiryRemaining} 盒`}</small></span><strong>{blocked?'—':`¥${money(plan.estimatedTodayRevenue)}`}</strong></div><div className="card-foot">今天到期的余货，不能留作明日销售。</div></section>
+              <section className="decision-card restock-card"><div className="card-title"><span className="card-icon"><Package size={18}/></span><div><h3>次日补货卡</h3><p>{monthDay(plan.nextDate)} · 扣除余货与在途</p></div><span className="unit-label">盒</span></div><div className="restock-list">{plan.restock.map(r=><div key={r.productId} className="restock-item"><div className="restock-line"><strong>{r.name}</strong><span>建议新增 <b>{blocked?'—':r.suggestedQuantity}</b> 盒</span></div><div className="demand-bar"><span style={{width:`${Math.min(100,100*r.usableCarryover/Math.max(1,r.demandBase))}%`}}/><i style={{width:`${Math.min(100,100*r.incoming/Math.max(1,r.demandBase))}%`}}/></div><p>预计需求 {r.demandLow}–{r.demandHigh} <span>·</span> 适销余货 {r.usableCarryover} <span>·</span> 在途 {r.incoming}</p><p className="restock-formula">{r.selectedDemand} 需求 + {r.safetyBuffer} 缓冲 − {r.usableCarryover} 余货 − {r.incoming} 在途{r.desiredQuantity!==r.suggestedQuantity?' · 预算或容量限制':''}</p>{r.confirmedOrders>0 && <small className="order-note">含新鲜批次团购 {r.confirmedOrders} 盒，另检查品质缺口</small>}</div>)}</div><div className="purchase-total"><span>新增采购合计<small>预算 ¥{budget.toLocaleString()}</small></span><strong>{blocked?'—':`¥${money(plan.purchaseAmount)}`}</strong></div><div className="card-foot">需求区间为预测估算；采购量不小于零，另检查品质与预算。</div></section>
             </div>
-            <div className="adopt-row"><span><Check size={15}/>两张卡来自同一轮计算</span><button className="primary-button" disabled={saving||loading||blocked||snapshot.source!=='neon'} onClick={()=>void adopt()}>{saving?<RefreshCw size={16} className="spin"/>:<Check size={16}/>}采用本次方案</button></div>
+            <div className="adopt-row"><span><Check size={15}/>{decision&&!manual&&decision.source==='deepseek'?'AI 选择的杠杆，两张卡来自同一轮计算':'两张卡来自同一轮计算'}</span><button className="primary-button" disabled={saving||loading||blocked||snapshot.source!=='neon'} onClick={()=>void adopt()}>{saving?<RefreshCw size={16} className="spin"/>:<Check size={16}/>}采用{decision&&!manual&&decision.source==='deepseek'?' AI 建议的方案':'本次方案'}</button></div>
             <section className="sales-trend-section"><div className="section-heading"><div><span className="section-number">03</span><h2>最近七天，生意怎么样</h2></div><span className="subtle">近七日销量 × 当日售价</span></div><div className="sales-trend"><div className="trend-total"><span>近7日销售额</span><strong>¥{money(recentRevenue.reduce((s,r)=>s+r.value,0))}</strong><p>录入的实际销售单独保存，可交给 AI 对照复盘。</p><button className="quiet-button" onClick={()=>setTab('sales')}>录入实际销售<ArrowRight size={14}/></button></div><div className="revenue-bars" role="img" aria-label={recentRevenue.map(r=>`${r.date} 销售额${money(r.value)}元`).join('；')}>{recentRevenue.map((r,i)=><div className={i===recentRevenue.length-1?'latest':''} key={r.date}><span className="bar-value">¥{Math.round(r.value).toLocaleString()}</span><i style={{height:`${35+90*r.value/recentMax}px`}}/><small>{r.date.slice(5).replace('-','/')}</small></div>)}</div></div></section>
-            <section className="comparison"><div className="section-heading"><div><span className="section-number">03</span><h2>不同做法，有什么取舍</h2></div><span className="subtle">预测估算，不保证收益</span></div><div className="table-scroll"><table><thead><tr><th>经营做法</th><th>预计销售额</th><th>历史成本毛利</th><th>临期剩余</th><th>次日采购</th></tr></thead><tbody>{allPlans.map(p=><tr className={p.strategy===strategy?'selected':''} key={p.strategy}><td><button onClick={()=>setStrategy(p.strategy)}>{strategyNames[p.strategy]}{p.strategy===strategy&&<span>当前</span>}</button></td><td>{blocked?'—':`¥${money(p.estimatedTodayRevenue)}`}</td><td>{blocked?'—':`¥${money(p.estimatedTodayGrossProfit)}`}</td><td>{blocked?'—':`${p.expiryRemaining} 盒`}</td><td>{blocked?'—':`¥${money(p.purchaseAmount)}`}</td></tr>)}</tbody></table></div><p className="footnote">{plan.warnings.join(' ')} 毛利按已发生的采购成本计算，不能仅因此否决旧货出清。</p></section>
+            <section className="comparison"><div className="section-heading"><div><span className="section-number">03</span><h2>不同做法，有什么取舍</h2></div><span className="subtle">预测估算，不保证收益</span></div><div className="table-scroll"><table><thead><tr><th>经营做法</th><th>预计销售额</th><th>历史成本毛利</th><th>临期剩余</th><th>次日采购</th></tr></thead><tbody>{allPlans.map(p=><tr className={p.strategy===strategy?'selected':''} key={p.strategy}><td><button onClick={()=>chooseLevers({pricing:p.strategy})}>{strategyNames[p.strategy]}{p.strategy===strategy&&<span>{decision&&!manual&&decision.source==='deepseek'?'AI 选择':'当前'}</span>}</button></td><td>{blocked?'—':`¥${money(p.estimatedTodayRevenue)}`}</td><td>{blocked?'—':`¥${money(p.estimatedTodayGrossProfit)}`}</td><td>{blocked?'—':`${p.expiryRemaining} 盒`}</td><td>{blocked?'—':`¥${money(p.purchaseAmount)}`}</td></tr>)}</tbody></table></div><p className="footnote">{plan.warnings.join(' ')} 毛利按已发生的采购成本计算，不能仅因此否决旧货出清。</p></section>
           </>}
+          {tab==='chain' && <ChainWorkspace snapshot={snapshot} plan={plan} scenario={scenario} refreshKey={configVersion} chatBusy={chatBusy} onAsk={text=>{void send(text);}} onGoToday={()=>setTab('today')} onEditConfig={()=>{setDataTableRequest({name:'catalog_candidates',nonce:Date.now()});setTab('data');}}/>}
+          {tab==='data' && <DataWorkspace sessionId={sessionId} tableRequest={dataTableRequest} onConfigChanged={()=>{setConfigVersion(v=>v+1);setDataVersion(v=>v+1);}} onNeedToken={()=>{setShowSettings(true);setNotice('请先在经营约束里设置门店写入口令。');}} onGoSales={()=>setTab('sales')} onAsk={text=>{void send(text);}}/>}
           {tab==='inventory' && <><FreshnessBoard snapshot={snapshot} plan={plan} productId={productId} selectedBatch={selectedBatch} blocked={blocked} onSelect={(product,batch)=>{setProductId(product);setSelectedBatch(selectedBatch===batch?null:batch);}} onOpen={()=>setTab('today')}/><section className="inventory-table"><div className="table-scroll"><table><thead><tr><th>商品 / 批次</th><th>到货日</th><th>可售截止日</th><th>数量</th><th>采购成本</th><th>品质</th></tr></thead><tbody>{snapshot.batches.map(b=><tr key={b.id}><td><strong>{snapshot.products.find(p=>p.id===b.productId)?.name}</strong><small>{b.id}</small></td><td>{b.arrivedOn}</td><td>{b.sellBy}</td><td>{b.quantity} 盒</td><td>¥{money(b.cost)}/盒</td><td>{({fresh:'新鲜',good:'良好',aging:'货龄较长','last-day':'最后可售日'})[b.quality]}</td></tr>)}</tbody></table></div><p className="footnote">批次品质与可售时间需在采购和销售前现场确认。</p></section></>}
-          {tab==='sales'&&<SalesWorkspace sessionId={sessionId} date={snapshot.store.date} records={salesRecords} onSaved={records=>{setSalesRecords(records);setDataVersion(v=>v+1);}} onReview={()=>{setTab('today');void send('请读取我上传并确认的售货单和销售汇总，比较今天实际收入与系统建议，说明哪些结论有依据、哪些信息还需要补充。');}}/>}
+          {tab==='sales'&&<SalesWorkspace sessionId={sessionId} date={snapshot.store.date} records={salesRecords} onSaved={records=>{setSalesRecords(records);setDataVersion(v=>v+1);}} onWrote={()=>{setDataVersion(v=>v+1);setConfigVersion(v=>v+1);}} onNeedToken={()=>{setShowSettings(true);setNotice('请先在经营约束里设置门店写入口令。');}} onReview={()=>{setTab('today');void send('请读取我上传并确认的售货单和销售汇总，比较今天实际收入与系统建议，说明哪些结论有依据、哪些信息还需要补充。');}}/>}
           {tab==='history' && <HistoryWorkspace records={records} strategyNames={strategyNames} scenarios={scenarios} money={money} onBackfill={r=>{setFeedback(r);setFeedbackRevenue('');setFeedbackWaste('');setFeedbackNote('');}} onReview={()=>{setTab('today');void send('请读取经营记录，结合实际执行动作与外部因素，复盘预期与实际差异，说明判断需要如何调整。');}} onGoToday={()=>setTab('today')} />}
-          <footer className="main-footer"><span className="brand-word">鲜算</span><span>数据来自 Neon 数据库 · 2026-12-06 更新</span><a href={`${import.meta.env.BASE_URL}framework/framework.html`} target="_blank" rel="noreferrer">查看产品逻辑<ArrowRight size={12}/></a></footer>
+          <footer className="main-footer"><span className="brand-word">鲜算</span><span>数据来自 Neon 数据库 · {snapshot.store.date} 更新</span><a href={`${import.meta.env.BASE_URL}framework/framework.html`} target="_blank" rel="noreferrer">查看产品逻辑<ArrowRight size={12}/></a></footer>
         </div>
-        <aside className="assistant-panel"><div className="assistant-header"><span className="assistant-avatar"><Sparkles size={21}/></span><div><h2>经营助手</h2><p>DeepSeek Flash · 有依据地回答</p></div><span className="assistant-online"/></div><div className="conversation"><div className="assistant-welcome"><span className="tiny-label">从你的经营问题开始</span><h3>今天，有什么拿不准？</h3><p>可以问定价、补货或库存。<br/>我会先查数据，再和你一起判断。</p><div className="suggestions">{['蓝莓今天怎么卖，明天进多少？','最近生意不太好，帮我看看。','这次判断依据是什么？'].map(t=><button disabled={chatBusy||loading} onClick={()=>void send(t)} key={t}>{t}<ArrowRight size={14}/></button>)}</div></div>{messages.map((m,i)=><div className={`chat-message ${m.role}`} key={i}>{m.role==='assistant'&&<span className="message-label"><Sparkles size={13}/>鲜算{m.result?.status==='degraded'&&<small>数据或服务有缺口</small>}</span>}<MessageText content={m.content}/>{m.result?.traces.length?<TraceList traces={m.result.traces}/>:null}</div>)}{chatBusy&&<div className="chat-progress"><span className="thinking-dots"><i/><i/><i/></span>正在理解问题、查询数据…<small>完成后会显示工具参数与结果</small></div>}<div ref={chatEnd}/></div><form className="chat-form" onSubmit={e=>{e.preventDefault();void send();}}><textarea aria-label="向经营助手提问" placeholder="比如：明天少进一点，会缺货吗？" value={input} disabled={chatBusy||loading} onChange={e=>setInput(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();void send();}}}/><div><span><CornerDownLeft size={11}/>发送 · Shift + Enter 换行</span><button aria-label="发送问题" type="submit" disabled={!input.trim()||chatBusy||loading}><Send size={16}/></button></div></form><div className="assistant-disclaimer"><span/>建议需确认，采用后保存为经营记录</div></aside>
+        <aside className="assistant-panel"><div className="assistant-header"><span className="assistant-avatar"><Sparkles size={21}/></span><div><h2>经营助手</h2><p>DeepSeek Flash · 有依据地回答</p></div><span className="assistant-online"/></div><div className="conversation"><div className="assistant-welcome"><span className="tiny-label">从你的经营问题开始</span><h3>今天，有什么拿不准？</h3><p>可以问选品、投放、获客、客服，<br/>也可以问定价、补货或库存；<br/>说出售数，助手会整理成写入提案。</p><div className="suggestions">{['今天蓝莓卖了10盒，帮我记下来','下一批进什么新品类？','300 元投放怎么花？','怎么拉新客和召回老客？','蓝莓今天怎么卖，明天进多少？'].map(t=><button disabled={chatBusy||loading} onClick={()=>void send(t)} key={t}>{t}<ArrowRight size={14}/></button>)}</div></div>{messages.map((m,i)=><div className={`chat-message ${m.role}`} key={i}>{m.role==='assistant'&&<span className="message-label"><Sparkles size={13}/>鲜算{m.result?.status==='degraded'&&<small>数据或服务有缺口</small>}</span>}<MessageText content={m.content}/>{m.result?.decision&&<div className="chat-decision"><Sparkles size={12}/><span>AI 决策：{m.result.decision.decision.headline}<small>{leverSummary(m.result.decision.decision.levers)} · 已应用到决策卡</small></span></div>}{m.result?.proposals?.map(proposal=><WriteProposalCard key={proposal.id} proposal={proposal} sessionId={sessionId} disabled={chatBusy||loading} onCommitted={()=>{setNotice('已写入实际数据，预测会使用新的流水。');setDataVersion(v=>v+1);setConfigVersion(v=>v+1);}} onNeedToken={()=>{setShowSettings(true);setNotice('请先在经营约束里设置门店写入口令。');}}/>)}{m.result?.traces.length?<TraceList traces={m.result.traces}/>:null}</div>)}{chatBusy&&<div className="chat-progress"><span className="thinking-dots"><i/><i/><i/></span>正在理解问题、查询数据…<small>完成后会显示工具参数与结果</small></div>}<div ref={chatEnd}/></div><form className="chat-form" onSubmit={e=>{e.preventDefault();void send();}}><textarea aria-label="向经营助手提问" placeholder="比如：明天少进一点，会缺货吗？" value={input} disabled={chatBusy||loading} onChange={e=>setInput(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();void send();}}}/><div><span><CornerDownLeft size={11}/>发送 · Shift + Enter 换行</span><button aria-label="发送问题" type="submit" disabled={!input.trim()||chatBusy||loading}><Send size={16}/></button></div></form><div className="assistant-disclaimer"><span/>建议需确认；写入要店主确认并输入门店口令</div></aside>
       </main>
     </div>
     {notice && <div role="status" className="toast">{notice}<button aria-label="关闭提示" onClick={()=>setNotice('')}><X size={15}/></button></div>}
-    {showSettings&&<div className="modal-backdrop" onClick={()=>setShowSettings(false)}><section className="modal" role="dialog" aria-modal="true" aria-labelledby="settings-title" onClick={e=>e.stopPropagation()}><button className="modal-close" aria-label="关闭" onClick={()=>setShowSettings(false)}><X size={20}/></button><h2 id="settings-title">经营约束</h2><p>调整预算后，两张决策卡会同时重算。</p><form onSubmit={e=>{e.preventDefault();const form=new FormData(e.currentTarget);setBudget(Math.max(0,Math.min(100000,Number(form.get('budget')))));setShowSettings(false);}}><label>次日采购预算（元）<input name="budget" type="number" min="0" max="100000" step="0.01" defaultValue={budget} required/></label><div className="constraint-info"><span>仓储容量</span><strong>240 盒</strong><span>订货周期</span><strong>次日上午到货</strong></div><button className="primary-button">保存并重算<RefreshCw size={15}/></button></form></section></div>}
+    {showSettings&&<div className="modal-backdrop" onClick={()=>setShowSettings(false)}><section className="modal" role="dialog" aria-modal="true" aria-labelledby="settings-title" onClick={e=>e.stopPropagation()}><button className="modal-close" aria-label="关闭" onClick={()=>setShowSettings(false)}><X size={20}/></button><h2 id="settings-title">经营约束</h2><p>调整预算后，两张决策卡会同时重算；门店口令用于写入销售流水和配置。</p><form onSubmit={e=>{e.preventDefault();const form=new FormData(e.currentTarget);setBudget(Math.max(0,Math.min(100000,Number(form.get('budget')))));const token=String(form.get('writeToken')??'').trim();if(token)setWriteToken(token);setShowSettings(false);}}><label>次日采购预算（元）<input name="budget" type="number" min="0" max="100000" step="0.01" defaultValue={budget} required/></label><label>门店写入口令<input name="writeToken" type="password" defaultValue={getWriteToken()??''} placeholder="6 位数字" minLength={4} maxLength={32}/></label><div className="constraint-info"><span>仓储容量</span><strong>240 盒</strong><span>订货周期</span><strong>次日上午到货</strong></div><button className="primary-button">保存并重算<RefreshCw size={15}/></button></form></section></div>}
     {feedback&&<div className="modal-backdrop"><section className="modal" role="dialog" aria-modal="true" aria-labelledby="feedback-title"><button className="modal-close" aria-label="关闭" onClick={()=>setFeedback(null)}><X size={20}/></button><h2 id="feedback-title">回填实际经营结果</h2><p>方案已保存原定价格与采购量；请说明实际执行是否有变化。</p><form onSubmit={e=>{e.preventDefault();void saveFeedback();}}><label>实际销售额（元）<input type="number" min="0" max="1000000" step="0.01" value={feedbackRevenue} onChange={e=>setFeedbackRevenue(e.target.value)} required/></label><label>实际报损（盒）<input type="number" min="0" max="10000" step="1" value={feedbackWaste} onChange={e=>setFeedbackWaste(e.target.value)} required/></label><label>实际做了什么 / 外部因素<textarea value={feedbackNote} onChange={e=>setFeedbackNote(e.target.value)} placeholder="例如：旧批按建议价销售，新批未改价；实际进了10盒；下午下雨客流减少。" maxLength={1000} required/></label><button className="primary-button" disabled={saving}>{saving?'保存中…':'保存并让助手复盘'}<ArrowRight size={15}/></button></form></section></div>}
   </div>;
 }

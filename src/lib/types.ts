@@ -1,3 +1,5 @@
+import type { WriteProposal } from './writeTypes.js';
+
 export type Quality = 'fresh' | 'good' | 'aging' | 'last-day';
 export type Scenario = 'base' | 'market-drop' | 'new-order' | 'data-short' | 'tool-error';
 export type Strategy = 'steady' | 'balanced' | 'clearance';
@@ -35,6 +37,7 @@ export interface Sale {
   quantity: number;
   price: number;
   stockout: boolean;
+  source?: 'seed' | 'actual';
 }
 export interface Shipment {
   id: string;
@@ -60,6 +63,7 @@ export interface Snapshot {
   scenario: Scenario;
   source: 'neon' | 'local-demo';
   asOf: string;
+  dayTotals?: { date: string; amount: number }[];
 }
 export interface PricingRow {
   batchId: string;
@@ -99,6 +103,8 @@ export interface DailyPlan {
   scenario: Scenario;
   strategy: Strategy;
   demandLevel: DemandLevel;
+  /** 明日缓冲比例；旧记录没有这个字段，按 strategy 推断（优先去库存 0%，其余 8%）。 */
+  bufferPct?: number;
   date: string;
   nextDate: string;
   pricing: PricingRow[];
@@ -123,17 +129,60 @@ export interface ChatMessage {
   role: 'user' | 'assistant';
   content: string;
 }
+/** AI 或店主可以设定的三个杠杆：让价力度、明日缓冲、明日需求情景。数字永远由 computePlan 计算。 */
+export interface PlanLevers {
+  pricing: Strategy;
+  bufferPct: number;
+  demandLevel: DemandLevel;
+}
+/** 一种杠杆组合算出来的结果，用来给 AI 和店主做比较。 */
+export interface PlanCandidate {
+  id: string;
+  levers: PlanLevers;
+  estimatedTodayRevenue: number;
+  estimatedTodayGrossProfit: number;
+  expiryRemaining: number;
+  purchaseAmount: number;
+  restockBoxes: number;
+  /** 明日需求偏高时的缺口盒数：需求高值减去（适销余货 + 在途 + 建议采购）。 */
+  shortageRisk: number;
+  /** 明日按基准需求卖完后还剩的盒数。 */
+  leftover: number;
+}
+/** AI 在候选里做出的选择和解释。 */
+export interface AiDecision {
+  levers: PlanLevers;
+  choiceId: string | null;
+  confidence: 'high' | 'medium' | 'low';
+  headline: string;
+  reason: string;
+  watch: string;
+  actions: string[];
+  rejected: { choiceId: string; why: string }[];
+  warnings: string[];
+}
+export interface DecisionResult {
+  source: 'deepseek' | 'rules';
+  model: string;
+  decision: AiDecision;
+  elapsedMs: number;
+  trace: ToolTrace;
+}
 export interface ChatResult {
   content: string;
   traces: ToolTrace[];
   model: string;
   status: 'ok' | 'degraded';
+  proposals?: WriteProposal[];
+  decision?: DecisionResult;
 }
 export interface ActionRecord {
   id: string;
   sessionId: string;
   scenario: Scenario;
   plan: DailyPlan;
+  /** 采用时依据的 AI 决策；店主手动调整后采用则为空。 */
+  aiDecision?: AiDecision | null;
   actuals: { revenue?: number; waste?: number; note?: string } | null;
   createdAt: string;
 }

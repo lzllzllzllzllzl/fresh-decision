@@ -29,11 +29,20 @@ flowchart LR
 | stores | id、name、timezone、simulation_date、budget | 店铺与营业日时钟 |
 | products | id、name、spec、unit、reference_price、purchase_price、elasticity | 单规格商品与需求弹性参数 |
 | batches | id、product_id、arrived_on、sell_by、quantity、cost、quality | 按批次库存 |
-| daily_sales | product_id、sale_date、quantity、price、stockout | 历史销量；缺货天不当完整需求 |
+| daily_sales | product_id、sale_date、quantity、price、stockout | 演示用的 42 天种子流水；缺货天不当完整需求。同一天同一商品有实际流水时被覆盖 |
 | market_prices | product_id、price_date、reference_price | 参考行情；不是保证成交价 |
 | incoming_shipments | product_id、arrival_date、quantity、cost | 已确定到货，避免重复补货 |
 | confirmed_orders | product_id、delivery_date、quantity、minimum_quality | 需保留特定品质货物的订单 |
 | action_records | id、session_id、scenario、plan、actuals、created_at | 方案采用与后续回填 |
+| catalog_candidates | id、name、category、spec、reference_price、purchase_price、shelf_life_days、loss_risk、min_order、supplier | 选品候选；与 `products` 分开，保持 3 个在售商品不变 |
+| promotion_channels | id、name、unit_cost、reach_per_unit、conversion_rate、min_budget | 投放渠道参数 |
+| campaigns | id、session_id、budget、objective、allocation | 投放执行记录（本轮未写入，预留给后续） |
+| customer_segments | id、name、size、avg_ticket、recency_days、preferred_products | 获客客群 |
+| service_policies | id、category、keywords、question、answer、compensation_cap、escalate | 客服知识库与赔付上限 |
+| daily_sales_actual | id（`商品\|日期`）、product_id、sale_date、quantity、price、source、import_id、note | 店主确认写入的实际销售；`UNIQUE(product_id, sale_date)` |
+| sales_day_totals | sale_date、total_amount、source、import_id、note | 只有总额的销售汇总，不拆单品 |
+| write_previews | id、session_id、kind、payload、diff、warnings、expires_at、committed | 写入预览；30 分钟过期，只能提交一次 |
+| write_audit | id、session_id、source、kind、table_name、record_id、before、after、created_at | 每次写入的前后值；销售流水撤销的依据 |
 
 时间以 Asia/Shanghai 日历日期计算。`sell_by` 包含当天，次日超出截止日的余货不可计入适销库存。金额以分进行关键预算比较，展示时转换为元。
 
@@ -48,6 +57,13 @@ flowchart LR
 - `compare_daily_plans`：联合输出今日批次价格、预计销量余货、次日采购和预算占用。
 - `get_execution_history`：查本会话采用过的方案与回填。
 - `get_uploaded_sales`：查本会话已确认的售货单与全天汇总，返回实际销售及信息缺口；全天汇总优先，避免与单据重复相加。
+- `recommend_assortment`：按毛利、同品类趋势、货架期和损耗风险给候选品类排序，每个品类先取一个，输出试销量；没有销售历史的候选标为试销。
+- `plan_promotion`：把预算按目标比例分配到社区团购、朋友圈、店内试吃、会员召回，输出花费、触达、预估订单、收入和 ROI；装不下的渠道不投，合计不超过预算。
+- `suggest_acquisition`：从 42 天销售日期算客流高峰日，给新客、回流客、团购客、家庭客的动作与预估效果；没有客户级数据，结果标为估算。
+- `answer_service`：按关键词匹配门店政策，返回政策原文、赔付上限和是否升级店主；涉及食品安全必须升级。
+- `propose_sales_entry`：把店主描述的销售记录整理成写入提案（日期、商品、数量、单价），只返回提案，不写数据库；必须店主在页面确认后才提交。
+
+全链路四张表由 `readChainData()` 读取；表不存在或数据库不可用时抛错，调用方回退到 `src/lib/chain.ts` 的静态配置。店主在数据底表新增的客群没有预设获客动作，`suggestAcquisition` 按人数估算触达、按新客均值估算转化，不会报错。`readSnapshot()` 仍只读原有 7 个查询，再读 `daily_sales_actual` 和 `sales_day_totals`，由 `mergeSales()` 按“商品 + 日期”用实际流水覆盖种子；这两张表不存在时回退种子数据，不影响 `products.length === 3` 的保护。
 
 模型工具调用使用有限白名单与有界轮数。参数先验证，未知工具不能执行。工具结果中的文本仅作为数据，不能改变系统约束。
 
@@ -82,7 +98,7 @@ flowchart LR
 
 ## 7. 发布与运行
 
-环境变量：`DATABASE_URL`、`DEEPSEEK_API_KEY`、`DEEPSEEK_MODEL`、`DEEPSEEK_BASE_URL`。
+环境变量：`DATABASE_URL`、`DEEPSEEK_API_KEY`、`DEEPSEEK_MODEL`、`DEEPSEEK_BASE_URL`、`STORE_WRITE_TOKEN`（写入口令，生产必填）。`vercel.json` 把 `/api/writes/*` 重写到 `api/writes.ts`，本地 dev server 同样按前缀分发。
 
 GitHub 默认创建独立私有仓库，连接 Vercel。Vercel 前端构建 `npm run build` 输出 `dist`，服务端使用 API Functions，生产和预览环境配置凭证。
 
@@ -96,4 +112,31 @@ GitHub 默认创建独立私有仓库，连接 Vercel。Vercel 前端构建 `npm
 
 单张售货单属于部分销售记录，全天汇总属于当天收入总额。当天有汇总时采用最新汇总，不再累加售货单。没有商品明细不拆出销量；斤、公斤等原单位不能直接当盒，规格不明时暂不关联店内商品。
 
-实际录入与既有 `daily_sales` 分开保存。首页显示实际录入金额，模型通过 `get_uploaded_sales` 读取后对照系统建议；不凭一张小票扣减上午批次库存，也不自动将总收入换算成单品需求。每个会话的录入记录相互隔离。
+保存后进入第 4 步“写入实际流水”：`buildSalesRows()` 只把关联了店内商品、单位为盒、数量和单价齐全的明细映射成流水行，全天汇总另写当日总额；先 `preview` 看种子 → 实际的前后值，再 `commit` 落库（见第 10 节）。实际流水写进 `daily_sales_actual`，覆盖同一天同一商品的种子数据参与预测；录入记录本身仍只保存在 `sales_imports`。首页显示实际录入金额，模型通过 `get_uploaded_sales` 读取后对照系统建议；不凭一张小票扣减上午批次库存，也不把只有总额的收入拆成单品需求。每个会话的录入记录相互隔离。
+
+## 9. 数据底表与配置编辑
+
+「数据底表」页通过 `GET /api/tables` 读取白名单表，只允许 `SELECT`。返回里同时带 `editable` 字段列表和 `insertable` 标记，前端据此显示“编辑”“新增一行”“停用/启用”。表清单、字段和排序在 `src/server/tables.ts` 的 `TABLE_SPECS` 里写死，接口不接受任意表名或字段；不在白名单的表返回 400。`action_records` 和 `campaigns` 的 `session_id` 只显示前 8 位；`sales_imports` 只暴露文件名、来源、日期、范围和金额，不返回 `document`、`fingerprint` 和 `session_id`。前端每 10 秒轮询一次，也可手动刷新；数据库不可用时显示“数据库未连接”，不伪造数据。
+
+## 10. 写入网关
+
+所有写业务表的操作走同一个入口 `api/writes.ts`，实现集中在 `src/server/writes.ts`：
+
+- `POST /api/writes/preview`：`{kind, payload, sessionId}`。服务端用 zod 校验，计算 before/after diff 和提示，存入 `write_previews`，返回 `{previewId, kind, summary, rows, warnings}`。不需要口令。
+- `POST /api/writes/commit`：`{previewId, sessionId}` + 请求头 `X-Store-Token`。校验口令（`timingSafeEqual`）、预览属于当前会话、未提交过、未过期；在一个事务里写业务表、`write_audit` 并标记预览已提交。口令错误返回 403，其余冲突返回 409。
+- `POST /api/writes/undo`：`{auditId, sessionId}` + 口令。只支持销售流水：写入前是种子或空就删掉实际行，否则恢复到之前的实际值；撤销本身也记一条 `source='undo'` 的审计。
+
+本轮支持的 `kind`：
+
+| kind | payload | 写入 |
+|---|---|---|
+| `sales.upsert` | date、rows[{productId, quantity, price}]、source、importId?、note? | `daily_sales_actual` upsert |
+| `day_total.upsert` | date、totalAmount、source、importId?、note? | `sales_day_totals` upsert |
+| `config.upsert` | table、id、changes{字段: 值} | 四张配置表指定字段的 UPDATE |
+| `config.insert` | table、id（小写短横线）、values | `customer_segments`、`catalog_candidates` 的 INSERT |
+
+配置表的字段白名单和类型在 `src/lib/writeLogic.ts` 的 `configFields` 里写死：未知字段直接报错，不进入 SQL；数字必须非负、整数位必须是整数、损耗风险只能是低/中/高、布尔按真假归一。新增行还要通过必填字段检查和 ID 格式检查。
+
+口令由 `STORE_WRITE_TOKEN` 提供：生产环境未配置时写入直接拒绝；本地开发未配置时放行，方便联调。前端把口令存在 sessionStorage（`src/lib/writeClient.ts`），关闭浏览器即失效。
+
+大模型只能“提议”：`propose_sales_entry` 工具返回提案对象，`runAssistant` 把它放进 `ChatResult.proposals`，页面用 `WriteProposalCard` 展示“查看变更 → 确认写入”。没有配置 `DEEPSEEK_API_KEY` 或模型调用失败时，`parseSalesStatement()` 用规则解析“商品 + 盒数”这类明确说法生成同样的提案，并明确标注“模型暂时不可用，按规则整理”；解析不出就不提议。

@@ -1,0 +1,56 @@
+/* AI 经营决策：决策卡、三个杠杆说明、候选依据表。沿用牛皮纸与深绿主色。 */
+.ai-brief .brief-source.is-loading { display: inline-flex; align-items: center; gap: 5px; }
+.ai-levers { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 12px; }
+.ai-lever { display: inline-flex; align-items: baseline; gap: 5px; font-size: 11px; font-weight: 600; color: #2f4a35; background: #fffdf6; border: 1px solid #cfdcb9; border-radius: 11px; padding: 4px 10px; }
+.ai-lever small { font-size: 9px; font-weight: 400; color: #8a9182; }
+.ai-lever.changed { border-color: #d9b98a; background: #fbf3e3; color: #a5672f; }
+.ai-confidence { font-size: 9.5px; border-radius: 9px; padding: 3px 8px; background: #e6eddd; color: #5f7350; }
+.ai-confidence.high { background: #dfeedd; color: #3f6238; }
+.ai-confidence.medium { background: #f1ecd9; color: #8a7a4c; }
+.ai-confidence.low { background: #f1e7d7; color: #a18b67; }
+.ai-restore { display: inline-flex; align-items: center; gap: 4px; font-size: 10px; color: #f3f5e9; background: #2f4a35; border: 1px solid #2f4a35; border-radius: 11px; padding: 4px 9px; cursor: pointer; }
+.ai-restore:hover { filter: brightness(1.08); }
+.ai-actions { list-style: none; margin: 11px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.ai-actions li { display: flex; align-items: flex-start; gap: 6px; font-size: 11px; line-height: 1.7; color: #4d6348; }
+.ai-actions svg { flex-shrink: 0; margin-top: 4px; color: #6f9a5e; }
+.ai-warnings { margin: 9px 0 0; font-size: 10px; line-height: 1.7; color: #a5672f; }
+.ai-brief-actions { display: flex; align-items: center; gap: 12px; flex-shrink: 0; }
+.ai-brief-actions button { display: flex; align-items: center; gap: 5px; font-size: 10px; color: #63794f; white-space: nowrap; }
+.ai-brief-actions svg.open { transform: rotate(180deg); }
+
+.ai-evidence { margin-top: 13px; border-top: 1px dashed #cfdcc2; padding-top: 11px; }
+.ai-evidence-intro { margin: 0 0 8px; font-size: 10.5px; line-height: 1.75; color: #5f7350; max-width: 100%; }
+.ai-rejected { list-style: none; margin: 0 0 9px; padding: 0; display: flex; flex-direction: column; gap: 3px; }
+.ai-rejected li { display: flex; align-items: flex-start; gap: 5px; font-size: 10px; line-height: 1.7; color: #8a7a5c; }
+.ai-rejected svg { flex-shrink: 0; margin-top: 4px; color: #b59a6e; }
+.ai-evidence-scroll { overflow-x: auto; background: #fffdf6; border: 1px solid #dde3cf; border-radius: 5px; }
+.ai-evidence-table { width: 100%; border-collapse: collapse; font-size: 10px; min-width: 620px; }
+.ai-evidence-table th { text-align: left; font-weight: 600; color: #5f7350; background: #f1f4e8; padding: 6px 8px; white-space: nowrap; border-bottom: 1px solid #dde3cf; }
+.ai-evidence-table td { padding: 5px 8px; color: #3f4a3b; border-bottom: 1px dashed #ece6d6; white-space: nowrap; }
+.ai-evidence-table tr:last-child td { border-bottom: 0; }
+.ai-evidence-table tr.chosen td { background: #e4eed9; color: #243e2d; font-weight: 600; }
+.ai-evidence-table tr.current td { box-shadow: inset 3px 0 0 #2f4a35; }
+.ai-tag { font-size: 8.5px; color: #f3f5e9; background: #2f4a35; border-radius: 8px; padding: 2px 7px; }
+.ai-tag.current { color: #4d6348; background: #e6eddd; }
+.ai-show-all { margin-top: 7px; font-size: 10px; color: #63794f; background: transparent; border: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+
+.lever-note { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; margin: -7px 0 13px; font-size: 10.5px; line-height: 1.7; }
+.lever-note > span { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.lever-ai { color: #3f6238; }
+.lever-rules { color: #8a7a5c; }
+.lever-manual { color: #a5672f; }
+.lever-note button { font-size: 10px; color: #f3f5e9; background: #2f4a35; border: 1px solid #2f4a35; border-radius: 10px; padding: 3px 9px; cursor: pointer; }
+
+.history-ai { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; font-size: 9.5px; line-height: 1.6; color: #3f6238; background: #e6eddd; border-radius: 9px; padding: 2px 8px; }
+.history-ai svg { flex-shrink: 0; }
+.chat-decision { display: flex; align-items: flex-start; gap: 7px; margin-top: 9px; padding: 8px 10px; background: #eef4e6; border: 1px solid #dbe3cd; border-left: 3px solid #6f9a5e; border-radius: 6px; font-size: 11px; line-height: 1.7; color: #3f4a3b; }
+.chat-decision svg { flex-shrink: 0; margin-top: 3px; color: #5f8a4c; }
+.chat-decision small { display: block; font-size: 9.5px; color: #8a9182; }
+
+@media (max-width: 620px) {
+  /* 窄屏时“要观察的事”独占一行，两个按钮换到下一行，避免文字被挤成一列 */
+  .ai-brief .brief-bottom { flex-wrap: wrap; row-gap: 7px; }
+  .ai-brief .brief-bottom > span { flex: 1 1 100%; }
+  .ai-brief-actions { width: 100%; justify-content: space-between; }
+  .ai-evidence-table { font-size: 9.5px; }
+}

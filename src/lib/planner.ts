@@ -38,10 +38,14 @@ function batchPrice(product: Product, quality: string, strategy: Strategy) {
   return Math.round(Math.round(product.referencePrice * 100) * percent / 100) / 100;
 }
 
-export function computePlan(snapshot: Snapshot, strategy: Strategy = 'balanced', requestedBudget = snapshot.store.budget, demandLevel: DemandLevel = 'base'): DailyPlan {
+export function computePlan(snapshot: Snapshot, strategy: Strategy = 'balanced', requestedBudget = snapshot.store.budget, demandLevel: DemandLevel = 'base', options: { bufferPct?: number } = {}): DailyPlan {
   const budget = Number.isFinite(requestedBudget) ? Math.max(0, requestedBudget) : snapshot.store.budget;
   const date = snapshot.store.date;
   const nextDate = offsetDate(date, 1);
+  // 明日缓冲是一个可单独设定的杠杆：不传时沿用旧规则（优先去库存 0%，其余 8%），传了就夹在 0–20%。
+  const bufferRate = options.bufferPct === undefined
+    ? (strategy === 'clearance' ? 0 : 0.08)
+    : Math.max(0, Math.min(0.2, Math.round(options.bufferPct * 100) / 100));
   const warnings = new Set<string>(['需求区间与折价弹性来自估算规则，不代表真实预测准确率。']);
   const pricing: DailyPlan['pricing'] = [];
   const restock: DailyPlan['restock'] = [];
@@ -86,7 +90,7 @@ export function computePlan(snapshot: Snapshot, strategy: Strategy = 'balanced',
     const usableCarryover = total(carryoverRows.map(row => row.remaining));
     const freshCarryover = total(carryoverRows.filter(row => row.quality === 'fresh').map(row => row.remaining));
     const incoming = total(snapshot.incoming.filter(item => item.productId === product.id && item.date === nextDate).map(item => item.quantity));
-    const buffer = today.insufficient ? 0 : Math.round(tomorrow.walkinBase * (strategy === 'clearance' ? 0 : 0.08));
+    const buffer = today.insufficient ? 0 : Math.round(tomorrow.walkinBase * bufferRate);
     const genericShortage = tomorrow[demandLevel] + buffer - usableCarryover - incoming;
     const freshShortage = tomorrow.freshOrders - freshCarryover - incoming;
     const desired = Math.max(0, Math.ceil(genericShortage), Math.ceil(freshShortage));
@@ -122,8 +126,8 @@ export function computePlan(snapshot: Snapshot, strategy: Strategy = 'balanced',
   }
   const costByBatch = new Map(snapshot.batches.map(batch => [batch.id, batch.cost]));
   return {
-    id: `${date}-${snapshot.scenario}-${strategy}-${demandLevel}-${Math.round(budget * 100)}`,
-    scenario: snapshot.scenario, strategy, demandLevel, date, nextDate, pricing, restock, budget,
+    id: `${date}-${snapshot.scenario}-${strategy}-${demandLevel}-${Math.round(budget * 100)}-b${Math.round(bufferRate * 100)}`,
+    scenario: snapshot.scenario, strategy, demandLevel, bufferPct: bufferRate, date, nextDate, pricing, restock, budget,
     purchaseAmount: money(total(restock.map(row => row.amount))),
     estimatedTodayRevenue: money(total(pricing.map(row => row.suggestedPrice * row.estimatedSold))),
     estimatedTodayGrossProfit: money(total(pricing.map(row => (row.suggestedPrice - (costByBatch.get(row.batchId) ?? 0)) * row.estimatedSold))),

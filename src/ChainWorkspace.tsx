@@ -1,0 +1,177 @@
+import { useEffect, useMemo, useState } from 'react';
+import { ArrowRight, Megaphone, MessageCircle, Package, PencilLine, RefreshCw, ShoppingBag, Sparkles, Users, Workflow } from 'lucide-react';
+import type { DailyPlan, Scenario, Snapshot } from './lib/types';
+import {
+  answerService,
+  planPromotion,
+  recommendAssortment,
+  staticChainConfig,
+  suggestAcquisition,
+  type AcquisitionPlan,
+  type PromotionObjective,
+  type PromotionPlan,
+  type SelectionPlan,
+  type ServiceAnswer,
+  type ServicePolicy,
+} from './lib/chain';
+
+const API_BASE = (import.meta.env.VITE_API_BASE || '').replace(/\/$/, '');
+const money = (n: number) => n.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+type ChainData = {
+  selection: SelectionPlan;
+  promotion: PromotionPlan;
+  acquisition: AcquisitionPlan;
+  service: { policies: ServicePolicy[]; sample: ServiceAnswer };
+  source: 'neon' | 'local-demo';
+  backend: 'neon' | 'static';
+  asOf: string;
+};
+
+const stageMeta = [
+  { id: 'selection', label: '选品', detail: '下一批进什么', icon: ShoppingBag },
+  { id: 'promotion', label: '投放', detail: '推广预算怎么花', icon: Megaphone },
+  { id: 'acquisition', label: '获客', detail: '新客与召回', icon: Users },
+  { id: 'service', label: '客服', detail: '政策与售后', icon: MessageCircle },
+  { id: 'transaction', label: '交易', detail: '今日定价', icon: Sparkles },
+  { id: 'inventory', label: '库存', detail: '次日补货', icon: Package },
+] as const;
+
+export default function ChainWorkspace({ snapshot, plan, scenario, refreshKey = 0, chatBusy, onAsk, onGoToday, onEditConfig }: {
+  snapshot: Snapshot;
+  plan: DailyPlan;
+  scenario: Scenario;
+  refreshKey?: number;
+  chatBusy: boolean;
+  onAsk: (question: string) => void;
+  onGoToday: () => void;
+  onEditConfig?: () => void;
+}) {
+  const [data, setData] = useState<ChainData | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [selectionBudget, setSelectionBudget] = useState(300);
+  const [promotionBudget, setPromotionBudget] = useState(300);
+  const [objective, setObjective] = useState<PromotionObjective>('revenue');
+  const [serviceQuestion, setServiceQuestion] = useState('顾客说蓝莓坏了怎么赔？');
+  const [serviceAnswer, setServiceAnswer] = useState<ServiceAnswer | null>(null);
+
+  const fallback = useMemo<ChainData>(() => ({
+    selection: recommendAssortment(snapshot, staticChainConfig(), { budget: selectionBudget }),
+    promotion: planPromotion(snapshot, staticChainConfig(), { budget: promotionBudget, objective }),
+    acquisition: suggestAcquisition(snapshot, staticChainConfig()),
+    service: { policies: staticChainConfig().servicePolicies, sample: answerService('顾客说蓝莓坏了怎么赔？', staticChainConfig()) },
+    source: snapshot.source,
+    backend: 'static',
+    asOf: snapshot.asOf,
+  }), [snapshot, selectionBudget, promotionBudget, objective]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setLoading(true);
+    fetch(`${API_BASE}/api/chain?scenario=${scenario}&selectionBudget=${selectionBudget}&promotionBudget=${promotionBudget}&objective=${objective}`, { signal: controller.signal })
+      .then(response => response.json())
+      .then((result: ChainData) => { if (result?.selection) setData(result); })
+      .catch(() => { /* keep local fallback */ })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, [scenario, selectionBudget, promotionBudget, objective, refreshKey]);
+
+  const view = data ?? fallback;
+  const serviceConfig = useMemo(() => ({ ...staticChainConfig(), servicePolicies: view.service.policies }), [view.service.policies]);
+  const topSelection = view.selection.rows.slice(0, 3).map(row => `${row.name} ${row.suggestedTrial} 盒`).join('、');
+  const nodeKpi: Record<string, string> = {
+    selection: topSelection || '暂无候选',
+    promotion: `¥${money(view.promotion.budget)} · ${view.promotion.totalOrders} 单`,
+    acquisition: view.acquisition.peakDays.map(day => day.day).join('、') || '样本不足',
+    service: `${view.service.policies.length} 类政策`,
+    transaction: `¥${money(plan.estimatedTodayRevenue)}`,
+    inventory: `${plan.restock.reduce((sum, row) => sum + row.suggestedQuantity, 0)} 盒`,
+  };
+
+  return <div className="chain-workspace">
+    <section className="chain-map">
+      <div className="chain-map-head">
+        <div>
+          <span className="eyebrow">FULL-CHAIN COPILOT <span>选品 → 投放 → 获客 → 客服 → 交易 → 库存</span></span>
+          <h2>一条链路，六个节点</h2>
+          <p>交易和库存已经做深；选品、投放、获客、客服是本次补上的四个节点。数字来自确定性工具，AI 只负责解释；配置参数可以在数据底表里改。</p>
+        </div>
+        <div className="chain-map-tools">
+          {onEditConfig && <button className="chain-edit-config" onClick={onEditConfig}><PencilLine size={12} />修改配置</button>}
+          <span className={`chain-backend ${view.backend === 'neon' ? 'online' : ''}`}>{view.backend === 'neon' ? 'Neon 配置表' : '本地静态配置'}</span>
+        </div>
+      </div>
+      <div className="chain-nodes">
+        {stageMeta.map(stage => {
+          const Icon = stage.icon;
+          const isNew = stage.id === 'selection' || stage.id === 'promotion' || stage.id === 'acquisition' || stage.id === 'service';
+          return <button className={`chain-node ${isNew ? 'new' : 'deep'}`} key={stage.id} onClick={() => isNew ? document.getElementById(`chain-${stage.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }) : onGoToday()}>
+            <span className="chain-node-top"><span className="chain-node-icon"><Icon size={17} /></span><span className="chain-node-status">{isNew ? '本次新增' : '已做深'}</span></span>
+            <span className="chain-node-text"><strong>{stage.label}</strong><small>{stage.detail}</small></span>
+            <span className="chain-node-kpi">{nodeKpi[stage.id]}</span>
+          </button>;
+        })}
+      </div>
+      <div className="chain-map-foot"><Workflow size={14} /><span>六个节点共用同一份 Neon 快照与工具证据；下面四张卡都可以直接问助手。</span>{loading && <span className="chain-loading"><RefreshCw size={12} className="spin" />更新中</span>}</div>
+    </section>
+
+    <div className="chain-grid">
+      <section className="chain-card" id="chain-selection">
+        <header className="chain-card-head">
+          <span className="chain-card-icon"><ShoppingBag size={18} /></span>
+          <div><h3>选品 · 下一批进什么</h3><p>毛利 × 同品类趋势 × 货架期 × 损耗风险</p></div>
+          <span className="chain-badge">试销估算</span>
+        </header>
+        <p className="chain-recommendation">{view.selection.recommendation}</p>
+        <div className="chain-control"><span>试销预算</span><select aria-label="选品试销预算" value={selectionBudget} onChange={event => setSelectionBudget(Number(event.target.value))}>{[200, 300, 500, 800].map(value => <option key={value} value={value}>¥{value}</option>)}</select><span className="chain-control-note">试销成本 ¥{money(view.selection.totalTrialCost)}</span></div>
+        <div className="chain-table-wrap"><table className="chain-table"><thead><tr><th>候选</th><th>毛利</th><th>货架期</th><th>试销</th></tr></thead><tbody>{view.selection.rows.map(row => <tr key={row.id}><td><strong>{row.name}</strong><small>{row.spec} · {row.category}</small></td><td>{Math.round(row.marginRatio * 100)}%<small>¥{money(row.margin)}/{row.spec.includes('袋') ? '袋' : row.spec.includes('份') ? '份' : '盒'}</small></td><td>{row.shelfLifeDays} 天<small>损耗 {row.lossRisk === 'low' ? '低' : row.lossRisk === 'medium' ? '中' : '高'}</small></td><td><b>{row.suggestedTrial}</b> 盒<small>{row.categoryTrend === null ? '无同品类数据' : `同品类 ${row.categoryTrend}×`}</small></td></tr>)}</tbody></table></div>
+        <p className="chain-warn">{view.selection.warnings[0]}</p>
+        <button className="chain-ask" disabled={chatBusy} onClick={() => onAsk('下一批进什么新品类？给我试销建议和理由。')}>问助手：下一批进什么<ArrowRight size={14} /></button>
+      </section>
+
+      <section className="chain-card" id="chain-promotion">
+        <header className="chain-card-head">
+          <span className="chain-card-icon"><Megaphone size={18} /></span>
+          <div><h3>投放 · 预算怎么花</h3><p>社区团购 / 朋友圈 / 店内试吃 / 会员召回</p></div>
+          <span className="chain-badge">估算 ROI</span>
+        </header>
+        <p className="chain-recommendation">{view.promotion.recommendation}</p>
+        <div className="chain-control"><span>投放预算</span><select aria-label="投放预算" value={promotionBudget} onChange={event => setPromotionBudget(Number(event.target.value))}>{[100, 300, 500, 1000].map(value => <option key={value} value={value}>¥{value}</option>)}</select><span>目标</span><select aria-label="投放目标" value={objective} onChange={event => setObjective(event.target.value as PromotionObjective)}><option value="traffic">拉客流</option><option value="revenue">做收入</option><option value="clearance">清临期</option></select></div>
+        <div className="chain-table-wrap"><table className="chain-table"><thead><tr><th>渠道</th><th>花费</th><th>触达</th><th>订单</th><th>ROI</th></tr></thead><tbody>{view.promotion.rows.map(row => <tr key={row.channelId}><td><strong>{row.name}</strong></td><td>¥{money(row.spend)}</td><td>{row.reach.toLocaleString('zh-CN')}</td><td>{row.orders}</td><td className={row.roi >= 0 ? 'positive' : 'negative'}>{row.roi}×</td></tr>)}</tbody></table></div>
+        <div className="chain-total"><span>合计 <b>¥{money(view.promotion.rows.reduce((sum, row) => sum + row.spend, 0))}</b> · 预计收入 <b>¥{money(view.promotion.totalRevenue)}</b> · 综合 ROI <b>{view.promotion.blendedRoi}×</b></span></div>
+        <p className="chain-warn">{view.promotion.warnings[0]}</p>
+        <button className="chain-ask" disabled={chatBusy} onClick={() => onAsk(`预算 ${promotionBudget} 元，怎么投放到社区团购和朋友圈？给我分配和预估效果。`)}>问助手：{promotionBudget} 元怎么投<ArrowRight size={14} /></button>
+      </section>
+
+      <section className="chain-card" id="chain-acquisition">
+        <header className="chain-card-head">
+          <span className="chain-card-icon"><Users size={18} /></span>
+          <div><h3>获客 · 客流与客群</h3><p>按 42 天销售日期找高峰，再给动作</p></div>
+          <span className="chain-badge">客群估算</span>
+        </header>
+        <div className="chain-peaks"><div><span className="tiny-label">客流高峰日</span><strong>{view.acquisition.peakDays.map(day => day.day).join('、') || '样本不足'}</strong><small>{view.acquisition.peakDays.map(day => `${day.day}均 ${day.average} 盒`).join(' · ')}</small></div><div><span className="tiny-label">建议时段</span><strong>{view.acquisition.peakHours[0]}</strong><small>{view.acquisition.peakHours.slice(1).join(' · ')}</small></div></div>
+        <div className="chain-table-wrap"><table className="chain-table"><thead><tr><th>客群</th><th>动作</th><th>成本</th><th>预估转化</th><th>预估收入</th></tr></thead><tbody>{view.acquisition.actions.map(action => <tr key={action.segmentId}><td><strong>{action.segmentName}</strong><small>{action.channel}</small></td><td>{action.action}</td><td>¥{money(action.cost)}</td><td>{action.estimatedConversions} 单</td><td>¥{money(action.estimatedRevenue)}</td></tr>)}</tbody></table></div>
+        <p className="chain-warn">{view.acquisition.warnings[0]}</p>
+        <button className="chain-ask" disabled={chatBusy} onClick={() => onAsk('怎么拉新客、召回老客？客流高峰在什么时候？')}>问助手：怎么拉新和召回<ArrowRight size={14} /></button>
+      </section>
+
+      <section className="chain-card" id="chain-service">
+        <header className="chain-card-head">
+          <span className="chain-card-icon"><MessageCircle size={18} /></span>
+          <div><h3>客服 · 政策问答</h3><p>退换 / 赔付 / 储存 / 配送 / 团购 / 会员</p></div>
+          <span className="chain-badge">政策原文</span>
+        </header>
+        <div className="chain-service-form"><input aria-label="客服问题" value={serviceQuestion} onChange={event => setServiceQuestion(event.target.value)} placeholder="比如：顾客说蓝莓坏了怎么赔？" /><button onClick={() => setServiceAnswer(answerService(serviceQuestion, serviceConfig))}>查政策</button></div>
+        <div className="chain-service-answer"><span className="chain-answer-label">{serviceAnswer ? '政策匹配' : '示例'}</span><p>{(serviceAnswer ?? view.service.sample).answer}</p>{(serviceAnswer ?? view.service.sample).escalate && <small className="chain-escalate">需要升级店主处理</small>}</div>
+        <div className="chain-policy-chips">{view.service.policies.map(policy => <button key={policy.id} onClick={() => { setServiceQuestion(policy.question); setServiceAnswer(answerService(policy.question, serviceConfig)); }}>{policy.category}</button>)}</div>
+        <p className="chain-warn">{(serviceAnswer ?? view.service.sample).warnings[0]}</p>
+        <button className="chain-ask" disabled={chatBusy} onClick={() => onAsk('顾客说蓝莓坏了怎么赔？请引用门店政策并说明赔付上限。')}>问助手：坏果怎么赔<ArrowRight size={14} /></button>
+      </section>
+    </div>
+
+    <section className="chain-deep">
+      <div><span className="chain-deep-icon"><Sparkles size={18} /></span><div><h3>交易 + 库存：已经做深的两个节点</h3><p>今日定价卡和次日补货卡来自同一轮计算，按批次保留货龄、成本和可售时间；下面回今日经营页看完整证据。</p></div></div>
+      <button className="primary-button" onClick={onGoToday}>回今日经营<ArrowRight size={15} /></button>
+    </section>
+  </div>;
+}

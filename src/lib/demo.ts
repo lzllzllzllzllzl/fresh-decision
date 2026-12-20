@@ -1,11 +1,16 @@
 import type { Product, Snapshot } from './types.js';
 
-export const DEMO_DATE = '2026-12-06';
+/** 营业日：默认取上海时区的当天，种子脚本会把它写进 Neon。 */
+export const DEMO_DATE = new Intl.DateTimeFormat('sv-SE', {
+  timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit',
+}).format(new Date());
 export function offsetDate(date: string, days: number) {
   const value = new Date(`${date}T00:00:00Z`);
   value.setUTCDate(value.getUTCDate() + days);
   return value.toISOString().slice(0, 10);
 }
+const mmdd = (date: string) => date.slice(5).replace('-', '');
+const batchId = (prefix: string, date: string) => `${prefix}-${mmdd(date)}`;
 
 export const products: Product[] = [
   { id: 'blueberry', name: '蓝莓', spec: '125g / 盒', unit: '盒', referencePrice: 19.9, purchasePrice: 12.5, elasticity: 0.85 },
@@ -35,17 +40,17 @@ export function createDemoSnapshot(): Snapshot {
     store: { id: 'demo-fruit-shop', name: '青禾水果店', date: DEMO_DATE, timezone: 'Asia/Shanghai', budget: 2000, capacity: 240 },
     products: structuredClone(products),
     batches: [
-      { id: 'BL-1203', productId: 'blueberry', arrivedOn: '2026-12-03', sellBy: '2026-12-06', quantity: 26, cost: 13, quality: 'last-day' },
-      { id: 'BL-1206', productId: 'blueberry', arrivedOn: '2026-12-06', sellBy: '2026-12-10', quantity: 44, cost: 12.5, quality: 'fresh' },
-      { id: 'CH-1204', productId: 'cherry', arrivedOn: '2026-12-04', sellBy: '2026-12-07', quantity: 18, cost: 33, quality: 'aging' },
-      { id: 'CH-1206', productId: 'cherry', arrivedOn: '2026-12-06', sellBy: '2026-12-12', quantity: 22, cost: 32, quality: 'fresh' },
-      { id: 'TM-1204', productId: 'tomato', arrivedOn: '2026-12-04', sellBy: '2026-12-07', quantity: 38, cost: 7.8, quality: 'good' },
-      { id: 'TM-1206', productId: 'tomato', arrivedOn: '2026-12-06', sellBy: '2026-12-11', quantity: 54, cost: 7.5, quality: 'fresh' },
+      { id: batchId('BL', offsetDate(DEMO_DATE, -3)), productId: 'blueberry', arrivedOn: offsetDate(DEMO_DATE, -3), sellBy: DEMO_DATE, quantity: 26, cost: 13, quality: 'last-day' },
+      { id: batchId('BL', DEMO_DATE), productId: 'blueberry', arrivedOn: DEMO_DATE, sellBy: offsetDate(DEMO_DATE, 4), quantity: 44, cost: 12.5, quality: 'fresh' },
+      { id: batchId('CH', offsetDate(DEMO_DATE, -2)), productId: 'cherry', arrivedOn: offsetDate(DEMO_DATE, -2), sellBy: offsetDate(DEMO_DATE, 1), quantity: 18, cost: 33, quality: 'aging' },
+      { id: batchId('CH', DEMO_DATE), productId: 'cherry', arrivedOn: DEMO_DATE, sellBy: offsetDate(DEMO_DATE, 6), quantity: 22, cost: 32, quality: 'fresh' },
+      { id: batchId('TM', offsetDate(DEMO_DATE, -2)), productId: 'tomato', arrivedOn: offsetDate(DEMO_DATE, -2), sellBy: offsetDate(DEMO_DATE, 1), quantity: 38, cost: 7.8, quality: 'good' },
+      { id: batchId('TM', DEMO_DATE), productId: 'tomato', arrivedOn: DEMO_DATE, sellBy: offsetDate(DEMO_DATE, 5), quantity: 54, cost: 7.5, quality: 'fresh' },
     ],
     sales,
     incoming: [
-      { id: 'IN-BL-1207', productId: 'blueberry', date: '2026-12-07', quantity: 12, cost: 12.5 },
-      { id: 'IN-TM-1207', productId: 'tomato', date: '2026-12-07', quantity: 20, cost: 7.5 },
+      { id: batchId('IN-BL', offsetDate(DEMO_DATE, 1)), productId: 'blueberry', date: offsetDate(DEMO_DATE, 1), quantity: 12, cost: 12.5 },
+      { id: batchId('IN-TM', offsetDate(DEMO_DATE, 1)), productId: 'tomato', date: offsetDate(DEMO_DATE, 1), quantity: 20, cost: 7.5 },
     ],
     orders: [],
     scenario: 'base',
@@ -63,10 +68,12 @@ export function applyScenario(snapshot: Snapshot, scenario: Snapshot['scenario']
     );
   }
   if (scenario === 'new-order') {
-    data.orders.push({ id: 'ORDER-GROUP-1207', productId: 'blueberry', date: '2026-12-07', quantity: 35, minimumQuality: 'fresh' });
+    const nextDate = offsetDate(data.store.date, 1);
+    data.orders.push({ id: `ORDER-GROUP-${mmdd(nextDate)}`, productId: 'blueberry', date: nextDate, quantity: 35, minimumQuality: 'fresh' });
   }
   if (scenario === 'data-short') {
-    data.sales = data.sales.filter(sale => sale.productId !== 'blueberry' || sale.date >= '2026-12-03');
+    const cutoff = offsetDate(data.store.date, -3);
+    data.sales = data.sales.filter(sale => sale.productId !== 'blueberry' || sale.date >= cutoff);
   }
   return data;
 }

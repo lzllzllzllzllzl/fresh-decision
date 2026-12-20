@@ -1,0 +1,114 @@
+/* 写入提案、销售流水写入、配置行内编辑。 */
+.write-card { margin-top: 9px; padding: 10px 11px; background: #f7f3e8; border: 1px solid #e3d8c2; border-left: 3px solid #b08a52; border-radius: 6px; font-size: 11px; line-height: 1.7; }
+.write-card.committed { border-left-color: #6f9a5e; background: #eef4e6; }
+.write-card.muted { border-left-color: #b9ad94; color: #8a9182; }
+.write-card-head { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.write-label { font-size: 8.5px; letter-spacing: .5px; color: #8a6a3c; background: #f0e5cf; border-radius: 8px; padding: 2px 6px; }
+.write-summary { color: #3f4a3b; font-weight: 600; }
+.write-warning { margin: 5px 0 0; font-size: 9.5px; color: #8a7a5c; }
+.write-error { margin: 6px 0 0; font-size: 10px; color: #a5563c; }
+.write-note { margin: 7px 0 0; font-size: 8.5px; color: #8a9182; }
+.write-diff { margin-top: 8px; background: #fffdf6; border: 1px solid #e6ddcb; border-radius: 4px; padding: 7px 8px; }
+.write-diff-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; align-items: center; gap: 6px; padding: 3px 0; border-bottom: 1px dashed #efe8d8; }
+.write-diff-row:last-child { border-bottom: 0; }
+.write-diff-row span { color: #4f5a49; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.write-diff-row b { font-weight: 500; color: #8a6a3c; font-size: 10px; }
+.write-diff-row b:last-child { color: #4d6348; }
+.write-diff-row i { color: #b9ad94; font-style: normal; }
+.write-actions { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+.write-primary, .write-quiet { display: inline-flex; align-items: center; gap: 5px; font-size: 10px; border-radius: 4px; padding: 6px 9px; cursor: pointer; }
+.write-primary { background: #2f4a35; color: #f3f5e9; border: 1px solid #2f4a35; }
+.write-primary:disabled { opacity: .55; cursor: not-allowed; }
+.write-quiet { background: #fffdf6; color: #6f7a65; border: 1px solid #d9d2c1; }
+
+/* 销售录入：写入流水步骤 */
+.upload-steps { flex-wrap: wrap; row-gap: 8px; }
+.sales-write { margin-top: 14px; padding: 14px 15px; background: #f3f5ea; border: 1px solid #dbe3cd; border-radius: 7px; }
+.sales-write h3 { font-family: "Songti SC", "Noto Serif SC", serif; font-size: 15px; color: #2a4831; margin: 0 0 4px; }
+.sales-write p { font-size: 10.5px; color: #5a7151; line-height: 1.7; margin: 0 0 9px; }
+.sales-write-rows { display: flex; flex-direction: column; gap: 4px; margin-bottom: 9px; }
+.sales-write-row { display: flex; justify-content: space-between; gap: 10px; font-size: 10.5px; color: #3f4a3b; background: #fffdf6; border: 1px solid #e6ddcb; border-radius: 4px; padding: 6px 8px; }
+.sales-write-row small { color: #8a9182; }
+.sales-write-row.skipped { background: transparent; border-style: dashed; color: #8a9182; }
+.sales-write-actions { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.sales-write-actions button { display: inline-flex; align-items: center; gap: 5px; font-size: 10.5px; border-radius: 4px; padding: 7px 10px; cursor: pointer; }
+.sales-write-actions .primary { background: #2f4a35; color: #f3f5e9; border: 1px solid #2f4a35; }
+.sales-write-actions .quiet { background: #fffdf6; color: #6f7a65; border: 1px solid #d9d2c1; }
+.sales-write-actions button:disabled { opacity: .55; cursor: not-allowed; }
+.sales-write .write-diff { margin-top: 0; }
+.sales-write .write-diff + .write-diff { margin-top: 8px; }
+.sales-write .write-summary { display: block; margin-bottom: 4px; }
+.sales-success button + button { margin-left: 0; }
+
+/* 全链路页：修改配置入口；侧栏多个入口按钮；销售记录写入按钮 */
+.chain-map-tools { display: flex; align-items: center; justify-content: flex-end; gap: 6px; flex-shrink: 0; flex-wrap: wrap; }
+.chain-edit-config { display: inline-flex; align-items: center; gap: 4px; font-size: 10px; color: #f3f5e9; background: #2f4a35; border: 1px solid #2f4a35; border-radius: 10px; padding: 5px 9px; cursor: pointer; white-space: nowrap; }
+.chain-edit-config:hover { filter: brightness(1.08); }
+.sidebar .side-note .side-upload + .side-upload { margin-top: 5px; }
+.sales-record-write { display: inline-flex; align-items: center; gap: 5px; margin-top: 9px; font-size: 10.5px; color: #f3f5e9; background: #2f4a35; border: 1px solid #2f4a35; border-radius: 4px; padding: 6px 10px; cursor: pointer; }
+.sales-record-write:hover { filter: brightness(1.08); }
+@media (max-width: 1050px) { .suggestions { flex-wrap: wrap; } .suggestions button { flex: 1 1 30%; } }
+
+/* 侧栏内容变多后，矮屏幕上允许滚动，保证“经营约束”能点到 */
+.sidebar { overflow-y: auto; scrollbar-width: thin; }
+
+/* 数据底表：顶部写入入口面板、分组标签 */
+.data-write-panel { margin-bottom: 14px; padding: 13px 14px 14px; background: #eef2e3; border: 1px solid #c9d6b6; border-left: 4px solid #2f4a35; border-radius: 8px; box-shadow: 0 3px 0 rgba(152, 114, 65, .08); }
+.data-write-head { display: flex; align-items: center; gap: 7px; margin-bottom: 10px; color: #2f4a35; }
+.data-write-head strong { font-family: "Songti SC", "Noto Serif SC", serif; font-size: 16px; color: #243e2d; }
+.data-write-head span { font-size: 10px; color: #6f7a65; margin-left: 4px; }
+.data-write-paths { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+.data-write-path { display: flex; align-items: flex-start; gap: 9px; text-align: left; background: #fffdf6; border: 1px solid #d9d2c1; border-radius: 6px; padding: 10px 11px; color: var(--ink, #343e32); }
+.data-write-path:hover { background: #f7f3e8; border-color: #b9ad94; }
+.data-write-path > span:not(.data-write-icon) { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.data-write-path strong { font-size: 12.5px; font-weight: 600; color: #2f4a35; }
+.data-write-path small { font-size: 10px; line-height: 1.65; color: #6f7a65; }
+.data-write-path > svg { margin-left: auto; flex-shrink: 0; color: #8fa178; margin-top: 3px; }
+.data-write-icon { width: 30px; height: 30px; flex-shrink: 0; display: grid; place-items: center; background: #e8eedd; color: #3f5c3a; border-radius: 7px; }
+.data-write-path.is-config { grid-column: 1 / -1; align-items: center; }
+.data-write-config-text { flex-shrink: 0; min-width: 190px; }
+.data-write-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-left: auto; justify-content: flex-end; }
+.data-write-chips button { display: inline-flex; align-items: center; gap: 4px; font-size: 10px; padding: 4px 9px; border-radius: 11px; background: #2f4a35; color: #f3f5e9; border: 1px solid #2f4a35; cursor: pointer; }
+.data-write-chips button.edit { background: #fffdf6; color: #4d6348; border-color: #c9d6b6; }
+.data-write-chips button:hover { filter: brightness(1.06); }
+.data-tabs-label { font-size: 9px; letter-spacing: 1px; color: #8a6a3c; align-self: center; margin: 0 2px 0 8px; white-space: nowrap; }
+.data-tabs-label:first-child { margin-left: 0; }
+.data-readonly-hint { font-size: 10px; color: #8a9182; white-space: nowrap; }
+@media (max-width: 1050px) { .data-write-paths { grid-template-columns: 1fr; } .data-write-path.is-config { flex-wrap: wrap; } .data-write-chips { margin-left: 0; justify-content: flex-start; } }
+@media (max-width: 620px) { .data-write-head { flex-wrap: wrap; } .data-write-config-text { min-width: 0; } }
+
+/* 数据底表：可编辑标记、写入提示、编辑按钮与弹窗 */
+.data-edit-mark { font-style: normal; font-size: 8px; color: #8a6a3c; background: #f0e5cf; border-radius: 8px; padding: 1px 5px; }
+.data-tabs button.active .data-edit-mark { color: #f3e6c8; background: rgba(243, 229, 200, .16); }
+.data-actions-col { position: sticky; right: 0; background: #f3f5ea; box-shadow: -6px 0 8px -6px rgba(80, 70, 40, .25); }
+.data-notice { display: flex; align-items: center; gap: 7px; margin-bottom: 10px; padding: 9px 11px; font-size: 10.5px; color: #4d6348; background: #eef4e6; border: 1px solid #dbe3cd; border-radius: 5px; }
+.data-notice button { margin-left: auto; border: 0; background: transparent; color: #8a9182; font-size: 14px; line-height: 1; cursor: pointer; }
+.data-edit-cell { display: flex; gap: 5px; }
+.data-edit-btn, .data-new-btn { display: inline-flex; align-items: center; gap: 4px; font-size: 9.5px; color: #4d6348; background: #fffdf6; border: 1px solid #dbe3cd; border-radius: 4px; padding: 4px 7px; cursor: pointer; white-space: nowrap; }
+.data-edit-btn:hover, .data-new-btn:hover { background: #eef2e4; }
+.data-edit-btn:disabled { opacity: .5; cursor: not-allowed; }
+.data-modal-backdrop { position: fixed; inset: 0; z-index: 120; background: rgba(20, 30, 22, .38); display: grid; place-items: center; padding: 20px; }
+.data-modal { width: min(680px, 100%); max-height: 86vh; overflow: auto; background: var(--paper, #fffaf0); border: 1px solid var(--line, #ded7c8); border-radius: 8px; padding: 20px; box-shadow: 0 12px 40px rgba(20, 30, 22, .22); }
+.data-modal h3 { font-family: "Songti SC", "Noto Serif SC", serif; font-size: 18px; color: var(--ink, #343e32); margin: 0 0 4px; }
+.data-modal > p { font-size: 10.5px; color: var(--muted, #73786a); margin: 0 0 12px; }
+.data-modal-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; margin-bottom: 10px; }
+.data-modal-grid label { display: flex; flex-direction: column; gap: 3px; font-size: 9.5px; color: #6f7a65; }
+.data-modal-grid label em { font-style: normal; font-size: 8px; color: #a5563c; margin-left: 4px; }
+.data-modal-grid input, .data-modal-grid select, .data-modal-grid textarea { font-size: 11px; color: var(--ink, #343e32); background: #fffdf6; border: 1px solid #d9d2c1; border-radius: 4px; padding: 7px 8px; }
+.data-modal-grid textarea { min-height: 70px; resize: vertical; }
+.data-modal-grid .wide { grid-column: 1 / -1; }
+.data-modal-actions { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; margin-top: 12px; }
+.data-modal-actions button { display: inline-flex; align-items: center; gap: 5px; font-size: 10.5px; border-radius: 4px; padding: 8px 11px; cursor: pointer; background: #fffdf6; color: #6f7a65; border: 1px solid #d9d2c1; }
+.data-modal-actions .primary { background: #2f4a35; color: #f3f5e9; border: 1px solid #2f4a35; }
+.data-modal-actions button:disabled { opacity: .55; cursor: not-allowed; }
+.data-modal .write-diff { margin-top: 10px; }
+.data-modal .write-summary { display: block; margin-bottom: 4px; }
+.data-modal .write-error { margin-top: 8px; }
+.data-modal .write-note { margin: 9px 0 0; }
+
+@media (max-width: 620px) {
+  .data-modal-grid { grid-template-columns: 1fr; }
+  .write-diff-row { grid-template-columns: minmax(0, 1fr) auto auto auto; }
+  .upload-steps { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; }
+  .upload-steps i { display: none; }
+}

@@ -1,0 +1,84 @@
+/* 两张决策卡按行对齐：标题、每种水果一行、合计、脚注共用同一组网格行，左右各占同样的行。 */
+.decision-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(12, auto); column-gap: 20px; row-gap: 0; }
+.decision-grid > .decision-card { grid-row: 1 / span 12; display: grid; grid-template-rows: subgrid; }
+.decision-grid .pricing-list, .decision-grid .restock-list { display: contents; }
+.pricing-group { display: grid; grid-auto-rows: 1fr; padding: 0 19px; }
+.pricing-group.is-empty { padding-top: 14px; padding-bottom: 14px; color: #999580; font-size: 11px; }
+.pricing-group.is-empty p { margin: 0; }
+.restock-item { padding-left: 19px; padding-right: 19px; }
+@supports not (grid-template-rows: subgrid) {
+  .decision-grid { grid-template-rows: none; }
+  .decision-grid > .decision-card { grid-row: auto; display: flex; flex-direction: column; }
+  .decision-grid .pricing-list, .decision-grid .restock-list { display: block; }
+  .pricing-group { padding: 0; }
+  .restock-item { padding-left: 0; padding-right: 0; }
+  .decision-grid .purchase-total, .decision-grid .card-foot { margin-top: auto; }
+}
+@media (max-width: 620px) {
+  .decision-grid { display: block; }
+  .decision-grid > .decision-card { display: block; margin-bottom: 23px; }
+  .decision-grid > .decision-card:last-child { margin-bottom: 0; }
+  .decision-grid .pricing-list, .decision-grid .restock-list { display: block; }
+  .pricing-group { padding: 0; grid-auto-rows: auto; }
+  .restock-item { padding-left: 0; padding-right: 0; }
+}
+
+/* 批次库存：价格曲线上方的库存清单、右侧批次卡。覆盖 style.css 里 .chart-layout 的旧列宽。 */
+.stock-layout { grid-template-columns: minmax(0, 1fr) 264px; }
+.batch-inspector.stock-inspector { display: grid; grid-template-columns: 1fr; gap: 10px; border: 0; padding: 0; }
+
+.stock-strip { display: flex; flex-direction: column; gap: 7px; margin-top: 12px; padding: 10px 12px 11px; background: #f3f1e4; border: 1px solid #ddd7c3; border-radius: 6px; }
+.stock-strip-label { font-size: 10px; letter-spacing: 1px; color: #8a6a3c; }
+.stock-strip-group { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.stock-strip-fruit { width: 84px; flex-shrink: 0; font-size: 12.5px; font-weight: 600; color: #2f4a35; }
+.stock-strip-fruit small { font-weight: 400; font-size: 10px; color: #6f7a65; margin-left: 5px; }
+.stock-chip { display: inline-flex; align-items: center; gap: 8px; padding: 5px 10px; background: #fffdf6; border: 1px solid #d9d2c1; border-radius: 5px; cursor: pointer; color: #3f4a3b; }
+.stock-chip > span { font-size: 10px; color: #6f7a65; white-space: nowrap; }
+.stock-chip > b { font-size: 13px; font-weight: 600; color: #243e2d; white-space: nowrap; }
+.stock-chip > small { font-size: 9.5px; color: #8a9182; white-space: nowrap; }
+.stock-chip.urgent { border-color: #d9b98a; background: #fbf3e3; }
+.stock-chip.urgent > b { color: #a5672f; }
+.stock-chip.urgent > small { color: #a98a5c; }
+.stock-chip.chosen, .stock-chip:hover { background: #eef0dc; border-color: #a7b58c; }
+
+.batch-inspector.stock-inspector > .stock-card { display: flex; flex-direction: column; gap: 8px; text-align: left; background: #faf6e9; border: 1px solid #ded8c1; border-radius: 4px; padding: 11px 12px; }
+.batch-inspector.stock-inspector > .stock-card.chosen, .batch-inspector.stock-inspector > .stock-card:hover { background: #eef0dc; border-color: #a7b58c; }
+.stock-card-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 9px; color: #8d9b7e; }
+.stock-card-figures { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.stock-card-figures > div { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.stock-card-figures span { font-size: 9px; color: #8d9b7e; }
+.stock-card-figures strong { font-size: 23px; line-height: 1.15; font-weight: 600; letter-spacing: -.5px; color: #2f4a35; white-space: nowrap; }
+.stock-card-figures > div:last-child strong { color: #607450; }
+.stock-card-figures strong > small { font-size: 10px; font-weight: 400; color: #a5af97; letter-spacing: 0; margin-left: 2px; }
+.stock-card-figures > div > small { font-size: 9px; color: #a5af97; }
+.stock-card-flow { font-size: 10px; color: #5f6f55; border-top: 1px dashed #dfe6d6; padding-top: 7px; }
+.stock-card-flow b { font-weight: 600; color: #2f4a35; }
+.batch-inspector.stock-inspector > .stock-card > p { font-size: 10px; color: #7b8967; line-height: 1.8; border-top: 1px solid #dfe6d6; padding-top: 8px; margin: 0; }
+
+/* 鲜度日历的批次卡：右上角的数字点明是“剩余”。 */
+.paper-batch-top strong { font-size: 12px; color: #3d5236; }
+.paper-batch-top strong small { font-size: 9px; font-weight: 400; color: #a7b09b; margin-right: 1px; }
+
+@media (max-width: 1250px) {
+  .stock-layout { grid-template-columns: minmax(0, 1fr) 242px; }
+  .stock-strip-fruit { width: 72px; }
+}
+@media (max-width: 1050px) {
+  .stock-layout { grid-template-columns: minmax(0, 1fr); }
+  .batch-inspector.stock-inspector { grid-template-columns: 1fr 1fr; }
+}
+@media (max-width: 780px) {
+  .stock-layout { grid-template-columns: minmax(0, 1fr) 216px; }
+  .batch-inspector.stock-inspector { grid-template-columns: 1fr; }
+  .stock-chip > small { display: none; }
+}
+@media (max-width: 620px) {
+  .stock-layout { grid-template-columns: minmax(0, 1fr); }
+  .batch-inspector.stock-inspector { grid-template-columns: 1fr 1fr; }
+  .stock-strip-group { flex-direction: column; align-items: flex-start; gap: 4px; }
+  .stock-strip-fruit { width: auto; }
+}
+@media (max-width: 520px) {
+  .batch-inspector.stock-inspector { grid-template-columns: 1fr; }
+  .stock-card-figures strong { font-size: 22px; }
+}
