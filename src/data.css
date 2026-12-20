@@ -54,3 +54,7 @@
   .data-table { font-size: 10px; }
   .data-table th, .data-table td { padding: 6px 7px; }
 }
+
+/* 会话表里标出属于当前会话的行；会话 ID 只显示前 8 位 */
+.data-session { display: inline-flex; align-items: center; gap: 6px; }
+.data-mine { font-size: 9px; color: #3f6a3a; background: #e2eedb; border: 1px solid #c2d9b8; border-radius: 9px; padding: 1px 6px; white-space: nowrap; }

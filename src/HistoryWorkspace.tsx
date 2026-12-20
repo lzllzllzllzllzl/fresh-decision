@@ -1,12 +1,16 @@
-import { ArrowRight, BadgeCheck, BookOpen, CalendarDays, Check, ClipboardList, Clock, Plus, Sparkles, Stamp, TrendingDown } from 'lucide-react';
+import { ArrowRight, BadgeCheck, BookOpen, CalendarDays, Check, ClipboardList, Clock, LoaderCircle, Plus, RefreshCw, Sparkles, Stamp, TrendingDown } from 'lucide-react';
 import type { ActionRecord, Scenario, Strategy } from './lib/types';
+import { recordsView, type LoadState } from './lib/recordScope';
 
 type Props = {
   records: ActionRecord[];
+  /** 经营记录的读取情况：读取失败时要和“还没有记录”分开显示。 */
+  loadState: LoadState;
   strategyNames: Record<Strategy, string>;
   scenarios: { id: Scenario; label: string; detail: string }[];
   money: (n: number) => string;
   onBackfill: (record: ActionRecord) => void;
+  onRetry: () => void;
   onReview: () => void;
   onGoToday: () => void;
 };
@@ -51,36 +55,39 @@ function signedMoney(value: number, money: (n: number) => string) {
   return `${value >= 0 ? '+' : '-'}¥${money(Math.abs(value))}`;
 }
 
-export default function HistoryWorkspace({ records, strategyNames, scenarios, money, onBackfill, onReview, onGoToday }: Props) {
+export default function HistoryWorkspace({ records, loadState, strategyNames, scenarios, money, onBackfill, onRetry, onReview, onGoToday }: Props) {
   const sorted = [...records].sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt));
   const filled = sorted.filter(record => record.actuals);
   const actualTotal = filled.reduce((sum, record) => sum + (record.actuals?.revenue ?? 0), 0);
   const latest = filled[0];
   const latestDiff = latest ? (latest.actuals?.revenue ?? 0) - latest.plan.estimatedTodayRevenue : null;
   const latestPct = latest && latest.plan.estimatedTodayRevenue ? (latestDiff! / latest.plan.estimatedTodayRevenue) * 100 : null;
+  const view = recordsView(loadState, sorted.length);
+  // 没读到记录时，概览里的数字不代表“没有”，显示成 —。
+  const count = (value: number) => (view.kind === 'list' ? value : '—');
 
   return (
     <div className="history-workspace">
       <section className="history-overview" aria-label="复盘概览">
         <div>
-          <span>我的记录</span>
-          <strong>{sorted.length}</strong>
-          <p>最近 12 条</p>
+          <span>本会话记录</span>
+          <strong>{count(sorted.length)}</strong>
+          <p>最近 12 条 · 只含当前浏览器会话</p>
         </div>
         <div>
           <span>已回填</span>
-          <strong>{filled.length}</strong>
-          <p>{sorted.length ? `${Math.round((filled.length / sorted.length) * 100)}% 完成` : '从今日经营开始'}</p>
+          <strong>{count(filled.length)}</strong>
+          <p>{view.kind !== 'list' ? '等待读取' : sorted.length ? `${Math.round((filled.length / sorted.length) * 100)}% 完成` : '从今日经营开始'}</p>
         </div>
         <div>
           <span>实际销售额合计</span>
-          <strong>{filled.length ? `¥${money(actualTotal)}` : '—'}</strong>
+          <strong>{view.kind === 'list' && filled.length ? `¥${money(actualTotal)}` : '—'}</strong>
           <p>仅统计已回填记录</p>
         </div>
         <div>
           <span>最近一次偏差</span>
-          <strong className={latestDiff === null ? '' : latestDiff < 0 ? 'negative' : 'positive'}>{latestDiff === null ? '—' : signedMoney(latestDiff, money)}</strong>
-          <p>{latestPct === null ? '等待回填' : `${latestPct >= 0 ? '+' : ''}${latestPct.toFixed(1)}% · 对比方案预估`}</p>
+          <strong className={latestDiff === null ? '' : latestDiff < 0 ? 'negative' : 'positive'}>{view.kind === 'list' && latestDiff !== null ? signedMoney(latestDiff, money) : '—'}</strong>
+          <p>{view.kind !== 'list' ? '等待读取' : latestPct === null ? '等待回填' : `${latestPct >= 0 ? '+' : ''}${latestPct.toFixed(1)}% · 对比方案预估`}</p>
         </div>
       </section>
 
@@ -142,20 +149,35 @@ export default function HistoryWorkspace({ records, strategyNames, scenarios, mo
 
       <div className="history-list-head">
         <div>
-          <span className="history-label"><ClipboardList size={12}/>我的复盘记录</span>
+          <span className="history-label"><ClipboardList size={12}/>本会话的复盘记录</span>
           <h2>每一次采用，都留下可对照的结果</h2>
+          <p className="history-scope">经营记录按浏览器会话保存：这里只显示当前会话采用的方案，换浏览器或清除站点数据后看不到它们。上方那条是示例，不计入下面的条数。</p>
         </div>
-        <span>{sorted.length} 条</span>
+        <span>{view.kind === 'list' ? `${sorted.length} 条` : view.kind === 'failed' ? '读取失败' : '读取中…'}</span>
       </div>
 
-      {sorted.length === 0 ? <div className="history-empty">
+      {view.kind === 'failed' && <div className="history-empty is-error" role="alert">
+        <span className="history-empty-icon"><RefreshCw size={22}/></span>
+        <div>
+          <h3>经营记录暂时读不到</h3>
+          <p>数据库没有响应，已保存的记录并没有丢。这和“还没有记录”不是一回事，请重新读取。</p>
+        </div>
+        <button onClick={onRetry}>重新读取<RefreshCw size={14}/></button>
+      </div>}
+      {view.kind === 'loading' && <div className="history-empty" role="status">
+        <span className="history-empty-icon"><LoaderCircle size={22} className="spin"/></span>
+        <div><h3>正在读取本会话的经营记录</h3><p>读到后会显示在这里。</p></div>
+      </div>}
+      {view.kind === 'empty' && <div className="history-empty">
         <span className="history-empty-icon"><ClipboardList size={22}/></span>
         <div>
-          <h3>你还没有自己的复盘记录</h3>
-          <p>示例记录已经展示完整流程；在今日经营采用一次方案，就能生成你的第一条记录。</p>
+          <h3>这个会话还没有经营记录</h3>
+          <p>示例记录已经展示完整流程；在今日经营采用一次方案，就能生成这个会话的第一条记录。</p>
         </div>
         <button onClick={onGoToday}>去今日经营<ArrowRight size={14}/></button>
-      </div> : <div className="history-list">
+      </div>}
+      {view.kind === 'list' && (view.stale && <div className="history-stale" role="status"><RefreshCw size={13}/>最新的经营记录暂时读不到，下面是目前读到的记录。<button onClick={onRetry}>重新读取</button></div>)}
+      {view.kind === 'list' && <div className="history-list">
         {sorted.map((record, index) => {
           const actual = record.actuals;
           const diff = actual?.revenue !== undefined ? actual.revenue - record.plan.estimatedTodayRevenue : null;
@@ -203,7 +225,6 @@ export default function HistoryWorkspace({ records, strategyNames, scenarios, mo
           </article>;
         })}
       </div>}
-
       <div className="history-footnote">
         <TrendingDown size={13}/>
         <span>偏差只说明结果与方案不同，不等于判断错误；先排除执行变化和外部因素，再决定下一轮怎么改。</span>

@@ -5,18 +5,24 @@ import {
 } from './lib/writeLogic';
 import type { WritePreview } from './lib/writeTypes';
 import { writeCommit, writePreview } from './lib/writeClient';
+import { tableScopeLabel, type Scope } from './lib/recordScope';
 
 const API_BASE = (import.meta.env.VITE_API_BASE || '').replace(/\/$/, '');
 
 type ColumnMeta = { name: string; type: string };
-type TableMeta = { name: string; label: string; description: string; rows: number; columns: ColumnMeta[]; editable: string[]; insertable: boolean };
+type TableMeta = { name: string; label: string; description: string; rows: number; columns: ColumnMeta[]; editable: string[]; insertable: boolean; scope?: Scope };
 type TableList = { tables: TableMeta[]; source: string; asOf: string };
 type TableRows = {
   table: string;
   label: string;
   description: string;
+  scope?: Scope;
   columns: string[];
   rows: Record<string, unknown>[];
+  /** 与 rows 一一对应，这一行是否属于当前会话；只对会话表返回。 */
+  mine?: boolean[];
+  /** 会话表里一共有多少个会话的记录。 */
+  sessions?: number;
   total: number;
   limit: number;
   offset: number;
@@ -38,8 +44,10 @@ const kindLabels: Record<string, string> = {
 const csv = (value: unknown) => String(value ?? '').split(/[,，]/).map(item => item.trim()).filter(Boolean).join(',');
 const isTrue = (value: unknown) => value === true || value === 'true' || value === 't';
 
-function DataCell({ value, column, table }: { value: unknown; column: string; table: string }) {
+function DataCell({ value, column, table, mine }: { value: unknown; column: string; table: string; mine?: boolean }) {
   if (value === null || value === undefined) return <span className="data-null">—</span>;
+  // 会话表里当前会话的行：会话 ID 只显示前 8 位，靠这个标签认出“本会话”。
+  if (column === 'session_id' && mine) return <span className="data-session"><span className="data-mine">本会话</span>{String(value)}</span>;
   if (column === 'source' && ['write_audit', 'daily_sales_actual', 'sales_day_totals', 'sales_imports'].includes(table)) return sourceLabels[String(value)] ?? String(value);
   if (column === 'kind' && table === 'write_audit') return kindLabels[String(value)] ?? String(value);
   if (typeof value === 'boolean') return value ? '是' : '否';
@@ -121,11 +129,14 @@ export default function DataWorkspace({ sessionId, onConfigChanged, onNeedToken,
   useEffect(() => {
     const controller = new AbortController();
     let timer: ReturnType<typeof setInterval> | undefined;
+    // 换表后先清掉上一张表的内容：行数、列数和范围说明必须和下面显示的表一致，读回来之前显示“正在读取”。
+    setData(current => current && current.table !== selected ? null : current);
+    setLoading(true);
     const run = async () => {
       try {
         const [listResponse, rowsResponse] = await Promise.all([
           fetch(`${API_BASE}/api/tables`, { signal: controller.signal }),
-          fetch(`${API_BASE}/api/tables?table=${selected}&limit=${limit}&offset=${offset}`, { signal: controller.signal }),
+          fetch(`${API_BASE}/api/tables?table=${selected}&limit=${limit}&offset=${offset}&sessionId=${sessionId}`, { signal: controller.signal }),
         ]);
         if (!listResponse.ok || !rowsResponse.ok) throw new Error('数据库未连接');
         const list = await listResponse.json() as TableList;
@@ -255,7 +266,7 @@ export default function DataWorkspace({ sessionId, onConfigChanged, onNeedToken,
     <div className="data-meta">
       <span className={`data-dot ${error ? 'offline' : ''}`} />
       {error ? '数据库未连接' : `Neon PostgreSQL · 最后同步 ${lastSync || '—'}`}
-      <span>{selectedMeta?.rows ?? 0} 行 · {selectedMeta?.columns.length ?? 0} 列{editable.length ? ` · ${editable.length} 列可编辑` : ''}</span>
+      <span>{selectedMeta?.rows ?? 0} 行 · {selectedMeta?.columns.length ?? 0} 列{editable.length ? ` · ${editable.length} 列可编辑` : ''} · {tableScopeLabel(data?.scope ?? selectedMeta?.scope, data?.sessions)}</span>
     </div>
 
     <div className="data-toolbar">
@@ -281,7 +292,7 @@ export default function DataWorkspace({ sessionId, onConfigChanged, onNeedToken,
         <thead><tr><th>#</th>{data.columns.map(column => <th key={column}>{column}<small>{selectedMeta?.columns.find(item => item.name === column)?.type}</small></th>)}{editable.length > 0 && <th className="data-actions-col">操作</th>}</tr></thead>
         <tbody>{filtered.map((row, index) => <tr key={index}>
           <td>{offset + index + 1}</td>
-          {data.columns.map(column => <td key={column}><DataCell value={row[column]} column={column} table={selected} /></td>)}
+          {data.columns.map(column => <td key={column}><DataCell value={row[column]} column={column} table={selected} mine={data.mine?.[index]} /></td>)}
           {editable.length > 0 && <td className="data-actions-col"><div className="data-edit-cell">
             {selected === 'catalog_candidates' && <button className="data-edit-btn" disabled={writeBusy} onClick={() => openEditor(selected, row, { active: isTrue(row.active) ? 'false' : 'true' })}>{isTrue(row.active) ? '停用' : '启用'}</button>}
             <button className="data-edit-btn" disabled={writeBusy} onClick={() => openEditor(selected, row)}><Pencil size={11} />编辑</button>
@@ -298,7 +309,7 @@ export default function DataWorkspace({ sessionId, onConfigChanged, onNeedToken,
       <button disabled={offset + limit >= data.total} onClick={() => setOffset(offset + limit)}>下一页</button>
     </div>}
 
-    <p className="data-note">店铺、商品、批次、销售、行情等表只读；选品候选、投放渠道、客群、客服政策四张配置表可以编辑，预览变更后用门店口令确认，每次写入都记在「写入审计」。{autoRefresh ? '每 10 秒自动刷新。' : '自动刷新已关闭。'}</p>
+    <p className="data-note">店铺、商品、批次、销售、行情等表只读；选品候选、投放渠道、客群、客服政策四张配置表可以编辑，预览变更后用门店口令确认，每次写入都记在「写入审计」。{autoRefresh ? '每 10 秒自动刷新。' : '自动刷新已关闭。'}经营记录、销售录入、投放记录、写入审计按浏览器会话保存，这里列出的是本店全部会话的行，标“本会话”的是当前浏览器会话；其余的表全店共用。</p>
 
     {editor && <div className="data-modal-backdrop" onClick={() => { if (!writeBusy) setEditor(null); }}>
       <div className="data-modal" role="dialog" aria-modal="true" aria-label={editor.mode === 'insert' ? '新增配置行' : '编辑配置行'} onClick={event => event.stopPropagation()}>

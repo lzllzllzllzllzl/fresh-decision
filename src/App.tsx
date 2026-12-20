@@ -4,6 +4,7 @@ import { applyScenario, createDemoSnapshot } from './lib/demo';
 import { computePlan } from './lib/planner';
 import type { ActionRecord, ChatMessage, ChatResult, DailyPlan, DecisionResult, DemandLevel, PlanLevers, Scenario, Snapshot, Strategy, ToolTrace } from './lib/types';
 import { salesBannerNote, summarizeImports, type SalesImport } from './lib/receipts';
+import type { LoadState } from './lib/recordScope';
 import SalesWorkspace from './SalesWorkspace';
 import FreshnessBoard from './FreshnessBoard';
 import HistoryWorkspace from './HistoryWorkspace';
@@ -69,6 +70,7 @@ export default function App() {
   const [input,setInput] = useState('');
   const [chatBusy,setChatBusy] = useState(false);
   const [records,setRecords] = useState<ActionRecord[]>([]);
+  const [recordsLoad,setRecordsLoad] = useState<LoadState>('loading');
   const [saving,setSaving] = useState(false);
   const [notice,setNotice] = useState('');
   const [feedback,setFeedback] = useState<ActionRecord|null>(null);
@@ -78,6 +80,7 @@ export default function App() {
   const [selectedBatch,setSelectedBatch] = useState<string|null>(null);
   const [showSettings,setShowSettings] = useState(false);
   const [salesRecords,setSalesRecords] = useState<SalesImport[]>([]);
+  const [salesLoad,setSalesLoad] = useState<LoadState>('loading');
   const [dataVersion,setDataVersion] = useState(0);
   const [configVersion,setConfigVersion] = useState(0);
   const [dataTableRequest,setDataTableRequest] = useState<{name:string;nonce:number}|null>(null);
@@ -117,9 +120,11 @@ export default function App() {
     return ()=>controller.abort();
   },[scenario,dataVersion]);
   useEffect(()=>{setMessages([]);},[scenario]);
-  useEffect(()=>{ api<{records:ActionRecord[]}>(apiUrl(`/api/actions?sessionId=${sessionId}`)).then(r=>setRecords(r.records)).catch(()=>{}); },[sessionId]);
+  useEffect(()=>{loadRecords();},[sessionId]);
+  // 经营记录和销售录入都按会话读取。读取失败时保留上次的记录并把状态记成 error，页面据此区分“还没有记录”和“读不到”。
+  function loadRecords(){api<{records:ActionRecord[]}>(apiUrl(`/api/actions?sessionId=${sessionId}`)).then(r=>{setRecords(r.records);setRecordsLoad('ready');}).catch(()=>setRecordsLoad('error'));}
   // 销售录入记录带服务端判定的入账状态；写入或撤销之后要重新读取，记录列表和首页提示才会跟着变。
-  function loadSales(){api<{records:SalesImport[]}>(apiUrl(`/api/sales?sessionId=${sessionId}`)).then(r=>setSalesRecords(r.records)).catch(()=>{});}
+  function loadSales(){api<{records:SalesImport[]}>(apiUrl(`/api/sales?sessionId=${sessionId}`)).then(r=>{setSalesRecords(r.records);setSalesLoad('ready');}).catch(()=>setSalesLoad('error'));}
   useEffect(()=>{loadSales();},[sessionId]);
   // 换情景时回到 AI 的建议；手动调整只在当前情景内保留。
   useEffect(()=>{manualRef.current=false;setManual(false);},[scenario]);
@@ -171,7 +176,7 @@ export default function App() {
   }
   async function adopt() {
     setSaving(true);
-    try{const result=await api<{records:ActionRecord[]}>(apiUrl('/api/actions'),context);setRecords(result.records);setNotice(decision&&!manual?'方案已保存。记录了 AI 的选择、理由和本次采用的批次价格与采购量。':'方案已保存。记录了本次采用的批次价格与采购量。');}
+    try{const result=await api<{records:ActionRecord[]}>(apiUrl('/api/actions'),context);setRecords(result.records);setRecordsLoad('ready');setNotice(decision&&!manual?'方案已保存。记录了 AI 的选择、理由和本次采用的批次价格与采购量。':'方案已保存。记录了本次采用的批次价格与采购量。');}
     catch(e){setNotice(e instanceof Error?e.message:'保存失败');}finally{setSaving(false);}
   }
   async function saveFeedback() {
@@ -179,7 +184,7 @@ export default function App() {
     setSaving(true);
     try{
       const result=await api<{records:ActionRecord[]}>(apiUrl('/api/actions'),{id:feedback.id,sessionId,actuals:{revenue:Number(feedbackRevenue),waste:Number(feedbackWaste),note:feedbackNote}},'PATCH');
-      setRecords(result.records);setFeedback(null);setTab('today');
+      setRecords(result.records);setRecordsLoad('ready');setFeedback(null);setTab('today');
       void send('我刚回填了实际经营结果，请读取执行记录，比较预期与实际，结合我实际做的动作与外部因素，说明下一轮判断应怎样修正。');
       setNotice('结果已回填，助手正在结合执行记录复盘。');
     }catch(e){setNotice(e instanceof Error?e.message:'回填失败');}finally{setSaving(false);}
@@ -204,7 +209,7 @@ export default function App() {
       <header className="topbar"><div><span className="breadcrumb">青禾水果店</span><ChevronRight size={13}/><span>{tabTitle}</span></div><div className="date-status"><span className={`status-dot ${snapshot.source==='neon'?'':'offline'}`}/>{loading?'读取数据…':snapshot.source==='neon'?'Neon 数据库已连接':'数据库未连接'}<span className="top-date">{storeDateLabel(snapshot.store.date)}</span></div></header>
       <main className="main-grid">
         <div className="main-column">
-          <div className="page-title"><div><div className="eyebrow">QINGHE FRUIT MARKET <span>实时经营数据</span></div><h1>{tabTitle}<span className="title-period">.</span></h1><p>{tab==='today'?'看清每一批水果，安排今天的售价和明天的进货。':tab==='chain'?'选品、投放、获客、客服、交易、库存，一条链路六个节点。':tab==='data'?'实时查看 Neon 底表；选品、投放、客群、客服四张配置表可以在这里改，先预览再确认写入。':tab==='inventory'?'按批次看数量、品质与剩余可售时间。':tab==='sales'?'上传售货单或销售汇总，核对后保存，再预览并写入实际流水；保存只是录入记录，不影响预测。':'记录采用的方案，用实际经营结果复盘。'}</p></div>{tab!=='history'&&<button className="quiet-button" onClick={()=>setShowSettings(true)}><Settings2 size={15}/>预算 ¥{budget.toLocaleString()}</button>}</div>
+          <div className="page-title"><div><div className="eyebrow">QINGHE FRUIT MARKET <span>实时经营数据</span></div><h1>{tabTitle}<span className="title-period">.</span></h1><p>{tab==='today'?'看清每一批水果，安排今天的售价和明天的进货。':tab==='chain'?'选品、投放、获客、客服、交易、库存，一条链路六个节点。':tab==='data'?'实时查看 Neon 底表；选品、投放、客群、客服四张配置表可以在这里改，先预览再确认写入。':tab==='inventory'?'按批次看数量、品质与剩余可售时间。':tab==='sales'?'上传售货单或销售汇总，核对后保存，再预览并写入实际流水；保存只是录入记录，不影响预测。':'记录当前会话采用的方案，用实际经营结果复盘。'}</p></div>{tab!=='history'&&<button className="quiet-button" onClick={()=>setShowSettings(true)}><Settings2 size={15}/>预算 ¥{budget.toLocaleString()}</button>}</div>
           {(tab==='today'||tab==='inventory')&&<div className="scenario-strip"><div><span className="scenario-icon"><RefreshCw size={15} className={loading?'spin':''}/></span><span>经营情景</span></div><select aria-label="经营情景" value={scenario} disabled={chatBusy} onChange={e=>setScenario(e.target.value as Scenario)}>{scenarios.map(s=><option value={s.id} key={s.id}>{s.label}</option>)}</select><span className="scenario-description">{currentScenario.detail}</span></div>}
           {tab==='today' && <div className="chain-strip"><span className="chain-strip-label">全链路</span>{['选品','投放','获客','客服','交易','库存'].map(label => <button key={label} className={label==='交易'||label==='库存'?'deep':''} onClick={()=>setTab('chain')}>{label}</button>)}<button onClick={()=>setTab('chain')}>看六节点<ArrowRight size={12}/></button></div>}
           {tab==='today' && <>
@@ -245,8 +250,8 @@ export default function App() {
           {tab==='chain' && <ChainWorkspace snapshot={snapshot} plan={plan} scenario={scenario} refreshKey={configVersion} chatBusy={chatBusy} onAsk={text=>{void send(text);}} onGoToday={()=>setTab('today')} onEditConfig={()=>{setDataTableRequest({name:'catalog_candidates',nonce:Date.now()});setTab('data');}}/>}
           {tab==='data' && <DataWorkspace sessionId={sessionId} tableRequest={dataTableRequest} onConfigChanged={()=>{setConfigVersion(v=>v+1);setDataVersion(v=>v+1);}} onNeedToken={()=>{setShowSettings(true);setNotice('请先在经营约束里设置门店写入口令。');}} onGoSales={()=>setTab('sales')} onAsk={text=>{void send(text);}}/>}
           {tab==='inventory' && <><FreshnessBoard snapshot={snapshot} plan={plan} productId={productId} selectedBatch={selectedBatch} blocked={blocked} onSelect={(product,batch)=>{setProductId(product);setSelectedBatch(selectedBatch===batch?null:batch);}} onOpen={()=>setTab('today')}/><section className="inventory-table"><div className="table-scroll"><table><thead><tr><th>商品 / 批次</th><th>到货日</th><th>可售截止日</th><th>数量</th><th>采购成本</th><th>品质</th></tr></thead><tbody>{snapshot.batches.map(b=><tr key={b.id}><td><strong>{snapshot.products.find(p=>p.id===b.productId)?.name}</strong><small>{b.id}</small></td><td>{b.arrivedOn}</td><td>{b.sellBy}</td><td>{b.quantity} 盒</td><td>¥{money(b.cost)}/盒</td><td>{({fresh:'新鲜',good:'良好',aging:'货龄较长','last-day':'最后可售日'})[b.quality]}</td></tr>)}</tbody></table></div><p className="footnote">批次品质与可售时间需在采购和销售前现场确认。</p></section></>}
-          {tab==='sales'&&<SalesWorkspace sessionId={sessionId} date={snapshot.store.date} records={salesRecords} onSaved={records=>{setSalesRecords(records);setDataVersion(v=>v+1);}} onReload={loadSales} onWrote={()=>{setDataVersion(v=>v+1);setConfigVersion(v=>v+1);loadSales();}} onNeedToken={()=>{setShowSettings(true);setNotice('请先在经营约束里设置门店写入口令。');}} onReview={()=>{setTab('today');void send('请读取我保存的售货单和销售汇总（注意区分已写入实际流水和只是录入记录），比较今天实际收入与系统建议，说明哪些结论有依据、哪些信息还需要补充。');}}/>}
-          {tab==='history' && <HistoryWorkspace records={records} strategyNames={strategyNames} scenarios={scenarios} money={money} onBackfill={r=>{setFeedback(r);setFeedbackRevenue('');setFeedbackWaste('');setFeedbackNote('');}} onReview={()=>{setTab('today');void send('请读取经营记录，结合实际执行动作与外部因素，复盘预期与实际差异，说明判断需要如何调整。');}} onGoToday={()=>setTab('today')} />}
+          {tab==='sales'&&<SalesWorkspace sessionId={sessionId} date={snapshot.store.date} records={salesRecords} loadState={salesLoad} onSaved={records=>{setSalesRecords(records);setSalesLoad('ready');setDataVersion(v=>v+1);}} onReload={loadSales} onWrote={()=>{setDataVersion(v=>v+1);setConfigVersion(v=>v+1);loadSales();}} onNeedToken={()=>{setShowSettings(true);setNotice('请先在经营约束里设置门店写入口令。');}} onReview={()=>{setTab('today');void send('请读取我保存的售货单和销售汇总（注意区分已写入实际流水和只是录入记录），比较今天实际收入与系统建议，说明哪些结论有依据、哪些信息还需要补充。');}}/>}
+          {tab==='history' && <HistoryWorkspace records={records} loadState={recordsLoad} strategyNames={strategyNames} scenarios={scenarios} money={money} onBackfill={r=>{setFeedback(r);setFeedbackRevenue('');setFeedbackWaste('');setFeedbackNote('');}} onRetry={loadRecords} onReview={()=>{setTab('today');void send('请读取经营记录，结合实际执行动作与外部因素，复盘预期与实际差异，说明判断需要如何调整。');}} onGoToday={()=>setTab('today')} />}
           <footer className="main-footer"><span className="brand-word">鲜算</span><span>数据来自 Neon 数据库 · {snapshot.store.date} 更新</span><a href={`${import.meta.env.BASE_URL}framework/framework.html`} target="_blank" rel="noreferrer">查看产品逻辑<ArrowRight size={12}/></a></footer>
         </div>
         <aside className="assistant-panel"><div className="assistant-header"><span className="assistant-avatar"><Sparkles size={21}/></span><div><h2>经营助手</h2><p>DeepSeek Flash · 有依据地回答</p></div><span className="assistant-online"/></div><div className="conversation"><div className="assistant-welcome"><span className="tiny-label">从你的经营问题开始</span><h3>今天，有什么拿不准？</h3><p>可以问选品、投放、获客、客服，<br/>也可以问定价、补货或库存；<br/>说出售数，助手会整理成写入提案。</p><div className="suggestions">{['今天蓝莓卖了10盒，帮我记下来','下一批进什么新品类？','300 元投放怎么花？','怎么拉新客和召回老客？','蓝莓今天怎么卖，明天进多少？'].map(t=><button disabled={chatBusy||loading} onClick={()=>void send(t)} key={t}>{t}<ArrowRight size={14}/></button>)}</div></div>{messages.map((m,i)=><div className={`chat-message ${m.role}`} key={i}>{m.role==='assistant'&&<span className="message-label"><Sparkles size={13}/>鲜算{m.result?.status==='degraded'&&<small>数据或服务有缺口</small>}</span>}<MessageText content={m.content}/>{m.result?.decision&&<div className="chat-decision"><Sparkles size={12}/><span>AI 决策：{m.result.decision.decision.headline}<small>{leverSummary(m.result.decision.decision.levers)} · 已应用到决策卡</small></span></div>}{m.result?.proposals?.map(proposal=><WriteProposalCard key={proposal.id} proposal={proposal} sessionId={sessionId} disabled={chatBusy||loading} onCommitted={()=>{setNotice('已写入实际数据，预测会使用新的流水。');setDataVersion(v=>v+1);setConfigVersion(v=>v+1);}} onNeedToken={()=>{setShowSettings(true);setNotice('请先在经营约束里设置门店写入口令。');}}/>)}{m.result?.traces.length?<TraceList traces={m.result.traces}/>:null}</div>)}{chatBusy&&<div className="chat-progress"><span className="thinking-dots"><i/><i/><i/></span>正在理解问题、查询数据…<small>完成后会显示工具参数与结果</small></div>}<div ref={chatEnd}/></div><form className="chat-form" onSubmit={e=>{e.preventDefault();void send();}}><textarea aria-label="向经营助手提问" placeholder="比如：明天少进一点，会缺货吗？" value={input} disabled={chatBusy||loading} onChange={e=>setInput(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();void send();}}}/><div><span><CornerDownLeft size={11}/>发送 · Shift + Enter 换行</span><button aria-label="发送问题" type="submit" disabled={!input.trim()||chatBusy||loading}><Send size={16}/></button></div></form><div className="assistant-disclaimer"><span/>建议需确认；写入要店主确认并输入门店口令</div></aside>

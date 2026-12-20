@@ -1,7 +1,8 @@
 import { useMemo, useRef, useState } from 'react';
-import { ArrowRight, Check, CheckCircle2, CircleAlert, Database, FileImage, FileText, LoaderCircle, PencilLine, Plus, ScanLine, Trash2, Undo2, Upload, X } from 'lucide-react';
+import { ArrowRight, Check, CheckCircle2, CircleAlert, Database, FileImage, FileText, LoaderCircle, PencilLine, Plus, RefreshCw, ScanLine, Trash2, Undo2, Upload, X } from 'lucide-react';
 import { importStatusLabels, importStatusOf, receiptIssues, sameDocument, saveNotice, summarizeImports, writeEffect, type ImportStatus, type ReceiptDocument, type SalesImport } from './lib/receipts';
 import { buildSalesRows, formatDiffValue } from './lib/writeLogic';
+import { recordsView, type LoadState } from './lib/recordScope';
 import type { WriteKind, WritePreview } from './lib/writeTypes';
 import { writeCommit, writePreview, writeUndo } from './lib/writeClient';
 
@@ -34,8 +35,8 @@ const blankDocument=(date:string):ReceiptDocument=>({
   scope:'day-summary',saleDate:date,receiptNumber:null,merchant:null,totalAmount:null,items:[],rawText:'手动录入销售记录',warnings:[],
 });
 
-export default function SalesWorkspace({sessionId,date,records,onSaved,onReload,onReview,onWrote,onNeedToken}:{
-  sessionId:string;date:string;records:SalesImport[];onSaved:(records:SalesImport[])=>void;onReload?:()=>void;onReview:()=>void;
+export default function SalesWorkspace({sessionId,date,records,loadState,onSaved,onReload,onReview,onWrote,onNeedToken}:{
+  sessionId:string;date:string;records:SalesImport[];loadState:LoadState;onSaved:(records:SalesImport[])=>void;onReload?:()=>void;onReview:()=>void;
   onWrote?:()=>void;onNeedToken?:()=>void;
 }){
   const [mode,setMode]=useState<'image'|'text'>('image');
@@ -62,6 +63,10 @@ export default function SalesWorkspace({sessionId,date,records,onSaved,onReload,
   const [importId,setImportId]=useState<string|null>(null);
   const input=useRef<HTMLInputElement>(null);
   const total=summarizeImports(records,date);
+  // 录入记录没读到时，概览里的金额不代表“没有”；读取失败和还没有记录分开显示。
+  const view=recordsView(loadState,records.length);
+  // 还没读到记录（读取中或读取失败）时，概览里的数字不代表“没有”。
+  const unread=view.kind==='loading'||view.kind==='failed';
   const issues=document?receiptIssues(document):[];
   const [year,month,day]=date.split('-');
   // 保存之后把核对过的单据整理成写入计划：全天汇总先写当日总额，关联了店内商品的明细再写流水。
@@ -199,8 +204,8 @@ export default function SalesWorkspace({sessionId,date,records,onSaved,onReload,
   const number=(value:string)=>value===''?null:Number(value);
   return <div className="sales-workspace">
     <div className="sales-overview">
-      <div><span>今日销售录入</span><strong>{total.amount===null?'待录入':`¥${money(total.amount)}`}</strong><p>{total.amount===null?'拍一张售货单，或直接手动填写当天收入':`${total.note} · ${total.ledgerNote}`}</p></div>
-      <div><span>已录入售货单</span><strong>{total.receiptCount}<small>张</small></strong><p>{date} · 全天汇总不与单据重复相加</p></div>
+      <div><span>今日销售录入</span><strong>{unread?(view.kind==='failed'?'读不到':'读取中…'):total.amount===null?'待录入':`¥${money(total.amount)}`}</strong><p>{unread?'录入记录读取完成后显示':total.amount===null?'拍一张售货单，或直接手动填写当天收入':`${total.note} · ${total.ledgerNote}`}</p></div>
+      <div><span>已录入售货单</span><strong>{unread?'—':<>{total.receiptCount}<small>张</small></>}</strong><p>{date} · 全天汇总不与单据重复相加</p></div>
     </div>
     <section className="upload-workbench">
       <div className="section-heading"><div><span className="section-number">01</span><h2>把销售单变成经营数据</h2></div><span className="vision-label"><ScanLine size={14}/>DeepSeek 图像理解</span></div>
@@ -262,8 +267,12 @@ export default function SalesWorkspace({sessionId,date,records,onSaved,onReload,
       </div>:written?<div className="save-sales-row"><p>这份记录已经写入实际流水，没有重复写入。要修改，请改动字段后重新保存，再重新写入。</p><button className="quiet-button" onClick={closeDocument}>关闭</button></div>:<div className="save-sales-row"><p>{manualEntry?'手动填写的销售记录保存到当前店铺会话。保存后先看下面的写入内容，再决定是否写入实际流水。':'核对后的识别结果保存到当前店铺会话。全天汇总优先，同一单据不重复计入；保存只是录入记录，之后可以继续写入实际流水。'}</p><button className="primary-button" disabled={busy||issues.length>0||!fingerprint||document.items.some(i=>!i.name.trim())} onClick={()=>void save()}>{busy?<LoaderCircle size={16} className="spin"/>:<Check size={16}/>} {stage==='draft'&&importId?'保存修改':'确认并保存销售数据'}</button></div>}
     </section>}
     <section className="sales-history">
-      <div className="section-heading"><div><span className="section-number">03</span><h2>销售录入记录</h2></div><span className="subtle">{records.length} 条 · 未写入的记录可以继续写入</span></div>
-      {!records.length?<p className="sales-empty">还没有录入记录。上传第一张售货单，开始积累实际销售数据。</p>:records.map(r=>{
+      <div className="section-heading"><div><span className="section-number">03</span><h2>本会话的销售录入记录</h2></div><span className="subtle">{view.kind==='list'||view.kind==='empty'?`${records.length} 条 · 未写入的记录可以继续写入`:view.kind==='failed'?'读取失败':'读取中…'}</span></div>
+      <p className="sales-scope-note">录入记录按浏览器会话保存，这里只有当前会话的记录；写入后的实际流水和当日总额全店共用，所有会话的预测都会用到。</p>
+      {view.kind==='failed'&&<p className="sales-empty is-error" role="alert">销售录入记录暂时读不到，已保存的记录并没有丢。<button className="sales-retry" onClick={()=>onReload?.()}><RefreshCw size={14}/>重新读取</button></p>}
+      {view.kind==='loading'&&<p className="sales-empty" role="status">正在读取录入记录…</p>}
+      {view.kind==='list'&&view.stale&&<p className="sales-empty is-error" role="status">最新的录入记录暂时读不到，下面是目前读到的记录。<button className="sales-retry" onClick={()=>onReload?.()}><RefreshCw size={14}/>重新读取</button></p>}
+      {view.kind==='empty'?<p className="sales-empty">这个会话还没有录入记录。上传第一张售货单，开始积累实际销售数据。</p>:view.kind==='list'&&records.map(r=>{
         const status=importStatusOf(r);
         return <details className="sales-record" key={r.id}><summary><span className="sales-record-icon">{r.source==='image'?<FileImage size={20}/>:<FileText size={20}/>}</span><span><strong>{r.document.scope==='day-summary'?'全天销售汇总':r.document.receiptNumber?`售货单 ${r.document.receiptNumber}`:'售货单'}<small>{r.document.saleDate} · {r.filename}</small></strong></span><b>¥{money(r.document.totalAmount??0)}</b><span className={`sales-status is-${status}`}>{importStatusLabels[status]}</span><ArrowRight size={15}/></summary><div><p>{r.document.items.length?`${r.document.items.length} 项商品明细`:'仅销售总额，无单品销量'}</p>{r.document.items.map((i,index)=><p key={index}>{i.name} · {i.quantity??'未知'} {i.unit??''} · ¥{i.amount===null?'待核对':money(i.amount)}</p>)}
           {status==='written'?<><p className="sales-record-note">已写入实际流水，不会重复写入。要修改，请改动记录后重新保存，再重新写入。</p><button className="sales-record-edit" onClick={()=>writeFromRecord(r)}><PencilLine size={13}/>修改记录</button></>

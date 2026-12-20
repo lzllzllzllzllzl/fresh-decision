@@ -161,3 +161,11 @@
   .example-result strong { font-size:26px; }
   .example-result em { margin-left:0; }
 }
+
+/* 记录范围说明；读取失败与“还没有记录”分开显示 */
+.history-scope { font-size: 9.5px; color: #8a7a5d; line-height: 1.7; margin-top: 6px; max-width: 540px; }
+.history-empty.is-error { background: #f6e9dc; border-color: #dcb896; }
+.history-empty.is-error .history-empty-icon { color: #a15e41; background: #fdf3ea; border-color: #e6c9ad; }
+.history-empty.is-error h3 { color: #8a4b2c; }
+.history-stale { display: flex; align-items: center; gap: 8px; font-size: 10px; color: #8a5326; background: #f5e6d8; border: 1px solid #e6c9ad; border-radius: 2px; padding: 9px 12px; margin-bottom: 10px; }
+.history-stale button { font-family: inherit; font-size: 10px; color: #8a4b2c; background: #fffdf6; border: 1px solid #d9b48f; border-radius: 3px; padding: 4px 8px; cursor: pointer; }

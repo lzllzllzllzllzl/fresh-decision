@@ -129,3 +129,8 @@
   .sales-record summary { flex-wrap: wrap; row-gap: 8px; }
   .sales-record summary > b { margin-left: 0; }
 }
+
+/* 录入记录的范围说明；读取失败与“还没有记录”分开显示 */
+.sales-scope-note { font-size: 10.5px; color: #8b9b79; line-height: 1.8; margin: -6px 0 4px; }
+.sales-empty.is-error { color: #a15e41; background: #f6e9dc; border-left: 3px solid #dcb896; padding: 14px; }
+.sales-retry { display: inline-flex; align-items: center; gap: 5px; margin-left: 10px; font-size: 10.5px; color: #8a4b2c; background: #fffdf6; border: 1px solid #d9b48f; border-radius: 4px; padding: 5px 9px; cursor: pointer; }

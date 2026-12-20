@@ -11,6 +11,7 @@
     "seed": "tsx scripts/seed.ts",
     "test": "tsx --test tests/*.test.ts",
     "verify:ledger": "node --env-file-if-exists=.env.runtime.local --import tsx scripts/verify-ledger.ts",
+    "verify:scope": "node --env-file-if-exists=.env.runtime.local --import tsx scripts/verify-scope.ts",
     "test:server": "tsc -p tsconfig.server.json && node --env-file-if-exists=.env.local scripts/verify-compiled.mjs"
   },
   "engines": {
