@@ -1,23 +1,28 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowRight, Check, Database, LoaderCircle, MessageCircle, Pencil, PencilLine, Plus, RefreshCw, ScanLine, Search, Settings2 } from 'lucide-react';
 import {
-  configFieldLabel, validateCandidateUnits, configFieldType, insertRequiredFields, riskOptions, formatDiffValue, type FieldType,
+  configFieldLabel, configFieldMeta, validateCandidateUnits, configFieldType, insertRequiredFields, riskOptions, formatDiffValue, type FieldType,
 } from './lib/writeLogic';
 import type { WritePreview } from './lib/writeTypes';
+import { formatCell, formatLabels, type ColumnFormat } from './lib/dataView';
 import { writeCommit, writePreview } from './lib/writeClient';
 import { tableScopeLabel, type Scope } from './lib/recordScope';
 
 const API_BASE = (import.meta.env.VITE_API_BASE || '').replace(/\/$/, '');
 
-type ColumnMeta = { name: string; type: string };
-type TableMeta = { name: string; label: string; description: string; rows: number; columns: ColumnMeta[]; editable: string[]; insertable: boolean; scope?: Scope };
+type ColumnMeta = { name: string; type: string; label?: string; format?: ColumnFormat };
+type TableMeta = { name: string; label: string; description: string; origin?: string; impact?: string; rows: number; columns: ColumnMeta[]; editable: string[]; insertable: boolean; scope?: Scope };
 type TableList = { tables: TableMeta[]; source: string; asOf: string };
 type TableRows = {
   table: string;
   label: string;
   description: string;
+  origin?: string;
+  impact?: string;
+  updatedAt?: string | null;
   scope?: Scope;
   columns: string[];
+  columnMeta?: { name: string; label?: string; format?: ColumnFormat }[];
   rows: Record<string, unknown>[];
   /** 与 rows 一一对应，这一行是否属于当前会话；只对会话表返回。 */
   mine?: boolean[];
@@ -44,25 +49,21 @@ const kindLabels: Record<string, string> = {
 const csv = (value: unknown) => String(value ?? '').split(/[,，]/).map(item => item.trim()).filter(Boolean).join(',');
 const isTrue = (value: unknown) => value === true || value === 'true' || value === 't';
 
-function DataCell({ value, column, table, mine }: { value: unknown; column: string; table: string; mine?: boolean }) {
+function DataCell({ value, column, table, mine, format, technical }: { value: unknown; column: string; table: string; mine?: boolean; format?: ColumnFormat; technical: boolean }) {
   if (value === null || value === undefined) return <span className="data-null">—</span>;
   // 会话表里当前会话的行：会话 ID 只显示前 8 位，靠这个标签认出“本会话”。
   if (column === 'session_id' && mine) return <span className="data-session"><span className="data-mine">本会话</span>{String(value)}</span>;
   if (column === 'source' && ['write_audit', 'daily_sales_actual', 'sales_day_totals', 'sales_imports'].includes(table)) return sourceLabels[String(value)] ?? String(value);
   if (column === 'kind' && table === 'write_audit') return kindLabels[String(value)] ?? String(value);
-  if (typeof value === 'boolean') return value ? '是' : '否';
   if (typeof value === 'object') {
     return <details className="data-json"><summary>JSON</summary><pre>{JSON.stringify(value, null, 2)}</pre></details>;
   }
-  if (typeof value === 'number') return value.toLocaleString('zh-CN');
-  if (/_at$/.test(column) && typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(value) && Number.isFinite(new Date(value).getTime())) {
-    return new Date(value).toLocaleString('zh-CN', { hour12: false, month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
-  }
-  const text = String(value);
+  if (technical) return <span className="data-raw">{String(value)}</span>;
+  const text = formatCell(value, format);
   return text.length > 36 ? <span title={text}>{text.slice(0, 36)}…</span> : text;
 }
 
-function FieldInput({ type, value, onChange }: { type: FieldType | undefined; value: string; onChange: (value: string) => void }) {
+function FieldInput({ field, type, value, onChange }: { field: string; type: FieldType | undefined; value: string; onChange: (value: string) => void }) {
   if (type === 'boolean') {
     return <select value={value} onChange={event => onChange(event.target.value)}><option value="true">是</option><option value="false">否</option></select>;
   }
@@ -71,7 +72,9 @@ function FieldInput({ type, value, onChange }: { type: FieldType | undefined; va
   }
   if (type === 'longtext') return <textarea value={value} maxLength={2000} onChange={event => onChange(event.target.value)} />;
   if (type === 'number' || type === 'integer' || type === 'nullable_number') {
-    return <input type="number" min="0" step={type === 'number' ? 'any' : '1'} value={value} onChange={event => onChange(event.target.value)} />;
+    // 单位、范围和步长来自 configFieldMeta，和服务端校验用同一份。
+    const meta = configFieldMeta[field];
+    return <input type="number" min={meta?.min ?? 0} max={meta?.max} step={meta?.step ?? (type === 'number' ? 'any' : '1')} value={value} onChange={event => onChange(event.target.value)} />;
   }
   return <input value={value} maxLength={200} onChange={event => onChange(event.target.value)} />;
 }
@@ -113,6 +116,8 @@ export default function DataWorkspace({ sessionId, onConfigChanged, onNeedToken,
   const [limit, setLimit] = useState(50);
   const [offset, setOffset] = useState(0);
   const [search, setSearch] = useState('');
+  // 业务视图：中文列名 + 金额/日期/百分比格式；技术视图：原始字段名、类型和原始值。
+  const [view, setView] = useState<'business' | 'technical'>('business');
   const [lastSync, setLastSync] = useState('');
   const [version, setVersion] = useState(0);
   const [editor, setEditor] = useState<Editor | null>(null);
@@ -268,6 +273,13 @@ export default function DataWorkspace({ sessionId, onConfigChanged, onNeedToken,
       {error ? '数据库未连接' : `Neon PostgreSQL · 最后同步 ${lastSync || '—'}`}
       <span>{selectedMeta?.rows ?? 0} 行 · {selectedMeta?.columns.length ?? 0} 列{editable.length ? ` · ${editable.length} 列可编辑` : ''} · {tableScopeLabel(data?.scope ?? selectedMeta?.scope, data?.sessions)}</span>
     </div>
+    {data && <div className="data-table-meta">
+      <span><b>用途</b>{data.description}</span>
+      <span><b>来源</b>{data.origin ?? '—'}</span>
+      <span><b>更新</b>{data.updatedAt ? new Date(data.updatedAt).toLocaleString('zh-CN', { hour12: false }) : '无时间列'}</span>
+      <span><b>可编辑</b>{editable.length ? editable.map(field => configFieldLabel(selected, field)).join('、') : '只读'}</span>
+      <span><b>影响</b>{data.impact ?? '—'}</span>
+    </div>}
 
     <div className="data-toolbar">
       <div className="data-tabs">
@@ -277,6 +289,10 @@ export default function DataWorkspace({ sessionId, onConfigChanged, onNeedToken,
         {tables.filter(table => table.editable.length === 0).map(tabButton)}
       </div>
       <div className="data-actions">
+        <div className="data-view-toggle" role="group" aria-label="视图切换">
+          <button className={view === 'business' ? 'on' : ''} onClick={() => setView('business')}>业务视图</button>
+          <button className={view === 'technical' ? 'on' : ''} onClick={() => setView('technical')}>技术视图</button>
+        </div>
         <label className="data-search"><Search size={13} /><input aria-label="搜索当前表" placeholder="搜索当前表…" value={search} onChange={event => setSearch(event.target.value)} /></label>
         {insertable && <button className="data-new-btn" onClick={() => openEditor(selected, null)}><Plus size={13} />新增一行</button>}
         {editable.length === 0 && !error && <span className="data-readonly-hint">这张表只读</span>}
@@ -289,10 +305,16 @@ export default function DataWorkspace({ sessionId, onConfigChanged, onNeedToken,
     {error && <div className="data-error">{error} 请确认 Neon 连接可用，或稍后再试。</div>}
     {!error && data && <div className="data-table-wrap">
       <table className="data-table">
-        <thead><tr><th>#</th>{data.columns.map(column => <th key={column}>{column}<small>{selectedMeta?.columns.find(item => item.name === column)?.type}</small></th>)}{editable.length > 0 && <th className="data-actions-col">操作</th>}</tr></thead>
+        <thead><tr><th>#</th>{data.columns.map(column => {
+          const meta = data.columnMeta?.find(item => item.name === column);
+          return <th key={column}>{view === 'business' ? meta?.label ?? column : column}<small>{view === 'business' ? meta?.format ? formatLabels[meta.format] : '文本' : selectedMeta?.columns.find(item => item.name === column)?.type}</small></th>;
+        })}{editable.length > 0 && <th className="data-actions-col">操作</th>}</tr></thead>
         <tbody>{filtered.map((row, index) => <tr key={index}>
           <td>{offset + index + 1}</td>
-          {data.columns.map(column => <td key={column}><DataCell value={row[column]} column={column} table={selected} mine={data.mine?.[index]} /></td>)}
+          {data.columns.map(column => {
+            const meta = data.columnMeta?.find(item => item.name === column);
+            return <td key={column}><DataCell value={row[column]} column={column} table={selected} mine={data.mine?.[index]} format={meta?.format} technical={view === 'technical'} /></td>;
+          })}
           {editable.length > 0 && <td className="data-actions-col"><div className="data-edit-cell">
             {selected === 'catalog_candidates' && <button className="data-edit-btn" disabled={writeBusy} onClick={() => openEditor(selected, row, { active: isTrue(row.active) ? 'false' : 'true' })}>{isTrue(row.active) ? '停用' : '启用'}</button>}
             <button className="data-edit-btn" disabled={writeBusy} onClick={() => openEditor(selected, row)}><Pencil size={11} />编辑</button>
@@ -319,9 +341,11 @@ export default function DataWorkspace({ sessionId, onConfigChanged, onNeedToken,
           {editor.mode === 'insert' && <label className="wide">ID（小写字母、数字、短横线）<input value={editor.id} maxLength={40} placeholder="比如 strawberry-new" onChange={event => { setEditor(current => current ? { ...current, id: event.target.value } : current); setPreview(null); }} /></label>}
           {editorFields.map(field => {
             const type = configFieldType(editor.table, field);
+            const meta = configFieldMeta[field];
             return <label key={field} className={type === 'longtext' ? 'wide' : undefined}>
-              {configFieldLabel(editor.table, field)}{editor.mode === 'insert' && required.includes(field) && <em>必填</em>}
-              <FieldInput type={type} value={String(editor.draft[field] ?? '')} onChange={value => patchDraft(field, value)} />
+              {configFieldLabel(editor.table, field)}{meta?.unit && <em className="field-unit">{meta.unit}</em>}{editor.mode === 'insert' && required.includes(field) && <em>必填</em>}
+              <FieldInput field={field} type={type} value={String(editor.draft[field] ?? '')} onChange={value => patchDraft(field, value)} />
+              {(meta?.hint || (meta?.min !== undefined || meta?.max !== undefined)) && <small className="field-hint">{meta?.hint ?? `范围 ${meta?.min ?? 0}–${meta?.max ?? '不限'}`}</small>}
             </label>;
           })}
         </div>

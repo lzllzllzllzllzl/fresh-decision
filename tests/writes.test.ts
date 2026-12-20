@@ -67,11 +67,25 @@ test('配置修改只接受白名单字段，并按类型归一', () => {
   assert.deepEqual(errors, ['字段 bogus 不允许编辑']);
   assert.deepEqual(validateConfigChanges('stores', { budget: 999 }).errors, ['表 stores 不允许编辑']);
   assert.deepEqual(validateConfigChanges('catalog_candidates', { loss_risk: 'huge', shelf_life_days: 2.5, purchase_price: -1, active: 'false', unit_cost: 1 }).errors, [
-    'loss_risk 只能是低、中或高', 'shelf_life_days 必须是整数', 'purchase_price 必须是非负数字', '字段 unit_cost 不允许编辑',
+    'loss_risk 只能是低、中或高', '货架期（天） 必须是整数', '采购价（每销售单位） 必须是非负数字', '字段 unit_cost 不允许编辑',
   ]);
   assert.equal(validateConfigChanges('service_policies', { compensation_cap: '', escalate: 'true' }).changes.compensation_cap, null);
   assert.equal(validateConfigChanges('service_policies', { escalate: 'true' }).changes.escalate, true);
   assert.deepEqual(validateConfigChanges('service_policies', { answer: '   ' }).errors, ['answer 不能为空']);
+});
+
+test('数值字段带单位与范围，前后端用同一份校验', () => {
+  // 转化率 0–1：2 超出范围，0.08 合法
+  assert.deepEqual(validateConfigChanges('promotion_channels', { conversion_rate: 2 }).errors, ['转化率 不能大于 1（0–1，0.08 表示 8%）']);
+  assert.deepEqual(validateConfigChanges('promotion_channels', { conversion_rate: 0.08 }).changes, { conversion_rate: 0.08 });
+  // 客单价、每份成本、触达都有上下限
+  assert.match(validateConfigChanges('customer_segments', { avg_ticket: -1 }).errors[0], /客单价 必须是非负数字/);
+  assert.match(validateConfigChanges('promotion_channels', { unit_cost: 0 }).errors[0], /单位成本 不能小于 0.01/);
+  assert.match(validateConfigChanges('promotion_channels', { reach_per_unit: 20000000 }).errors[0], /单位触达 不能大于 10000000/);
+  // 新增行也走同一份校验
+  const inserted = validateConfigInsert('customer_segments', 'test-seg', { name: '测试客群', size: 10, avg_ticket: 20, recency_days: 30, preferred_products: '蓝莓', note: 'x' });
+  assert.deepEqual(inserted.errors, []);
+  assert.match(validateConfigInsert('customer_segments', 'test-seg', { name: '测试客群', size: -1, avg_ticket: 20, recency_days: 30, preferred_products: '蓝莓', note: 'x' }).errors[0], /人数 必须是非负数字/);
 });
 
 test('新增配置行要求必填字段齐全，ID 是小写短横线', () => {

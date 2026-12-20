@@ -58,3 +58,13 @@
 /* 会话表里标出属于当前会话的行；会话 ID 只显示前 8 位 */
 .data-session { display: inline-flex; align-items: center; gap: 6px; }
 .data-mine { font-size: 9px; color: #3f6a3a; background: #e2eedb; border: 1px solid #c2d9b8; border-radius: 9px; padding: 1px 6px; white-space: nowrap; }
+
+/* 业务视图 / 技术视图切换；表级说明（用途、来源、更新、可编辑、影响） */
+.data-view-toggle { display: inline-flex; border: 1px solid #d9d2c1; border-radius: 4px; overflow: hidden; }
+.data-view-toggle button { font-size: 10px; padding: 5px 9px; background: #fffdf6; color: #6f7a65; border: 0; cursor: pointer; }
+.data-view-toggle button.on { background: #2f4a35; color: #f3f5e9; }
+.data-table-meta { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 9.5px; color: #8a7a5d; margin: 0 0 8px; line-height: 1.7; }
+.data-table-meta b { color: #52783d; font-weight: 600; margin-right: 5px; }
+.data-raw { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 9.5px; color: #5a7151; }
+.field-unit { font-style: normal; font-size: 8px; color: #8a6a3c; margin-left: 5px; }
+.field-hint { display: block; font-size: 8.5px; color: #93997f; margin-top: 2px; }

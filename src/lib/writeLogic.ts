@@ -110,6 +110,25 @@ export function validateCandidateUnits(values: { unit?: unknown; purchase_unit?:
 
 export const riskOptions = [{ value: 'low', label: '低' }, { value: 'medium', label: '中' }, { value: 'high', label: '高' }] as const;
 
+export interface ConfigFieldMeta { unit?: string; min?: number; max?: number; step?: string; hint?: string }
+/** 配置字段的单位、范围和提示：前端表单和服务端校验用同一份，数值表单不再只写“数字”。 */
+export const configFieldMeta: Record<string, ConfigFieldMeta> = {
+  reference_price: { unit: '元/销售单位', min: 0, max: 100000, step: '0.01' },
+  purchase_price: { unit: '元/采购单位', min: 0.01, max: 100000, step: '0.01' },
+  elasticity: { unit: '倍', min: 0.1, max: 5, step: '0.1', hint: '1 表示价格涨 10% 需求降 10%' },
+  shelf_life_days: { unit: '天', min: 0, max: 365 },
+  min_order: { unit: '按采购单位', min: 0, max: 10000 },
+  units_per_purchase_unit: { unit: '销售单位/采购单位', min: 1, max: 1000 },
+  unit_cost: { unit: '元/份', min: 0.01, max: 100000, step: '0.01' },
+  reach_per_unit: { unit: '人/份', min: 0, max: 10000000 },
+  conversion_rate: { unit: '0–1，0.08 表示 8%', min: 0, max: 1, step: '0.001' },
+  min_budget: { unit: '元', min: 0, max: 1000000 },
+  size: { unit: '人', min: 0, max: 1000000 },
+  avg_ticket: { unit: '元/单', min: 0, max: 100000, step: '0.01' },
+  recency_days: { unit: '天', min: 0, max: 3650 },
+  position: { unit: '位', min: 0, max: 100 },
+};
+
 export function configFieldNames(table: string): string[] {
   return Object.keys(configFields[table] ?? {});
 }
@@ -127,16 +146,20 @@ export function insertRequiredFields(table: string): string[] {
 }
 
 /** 单个字段的归一：合法返回 { value }，否则返回 { error }。 */
-function normalizeField(field: string, type: FieldType, value: unknown): { value?: unknown; error?: string } {
+function normalizeField(table: string, field: string, type: FieldType, value: unknown): { value?: unknown; error?: string } {
   if (type === 'boolean') return { value: value === true || value === 'true' || value === '是' || value === 1 };
   if (value === null || value === '') {
     if (type === 'nullable_number' || type === 'nullable_text') return { value: null };
-    return { error: `${field} 不能为空` };
+    return { error: `${configFieldLabel(table, field)} 不能为空` };
   }
   if (type === 'number' || type === 'integer' || type === 'nullable_number') {
     const parsed = Number(value);
-    if (!Number.isFinite(parsed) || parsed < 0) return { error: `${field} 必须是非负数字` };
-    if (type === 'integer' && !Number.isInteger(parsed)) return { error: `${field} 必须是整数` };
+    if (!Number.isFinite(parsed) || parsed < 0) return { error: `${configFieldLabel(table, field)} 必须是非负数字` };
+    if (type === 'integer' && !Number.isInteger(parsed)) return { error: `${configFieldLabel(table, field)} 必须是整数` };
+    const meta = configFieldMeta[field];
+    const unit = meta?.unit ? `（${meta.unit}）` : '';
+    if (meta?.min !== undefined && parsed < meta.min) return { error: `${configFieldLabel(table, field)} 不能小于 ${meta.min}${unit}` };
+    if (meta?.max !== undefined && parsed > meta.max) return { error: `${configFieldLabel(table, field)} 不能大于 ${meta.max}${unit}` };
     return { value: parsed };
   }
   if (type === 'csv') {
@@ -162,7 +185,7 @@ export function validateConfigChanges(table: string, changes: Record<string, unk
   for (const [field, value] of Object.entries(changes)) {
     const type = fields[field];
     if (!type) { errors.push(`字段 ${field} 不允许编辑`); continue; }
-    const result = normalizeField(field, type, value);
+    const result = normalizeField(table, field, type, value);
     if (result.error) { errors.push(result.error); continue; }
     normalized[field] = result.value;
   }

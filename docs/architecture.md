@@ -229,3 +229,10 @@ GitHub Pages 镜像由 `.github/workflows/deploy-pages.yml` 在每次推送到 `
 - 密集表格都在容器内横向滚动（`.chain-table-wrap`、`.data-table-wrap`、`.table-scroll`），卡片 `min-width: 0`，390px 和 768px 下无整页横向溢出。
 - 弹窗：`.modal` 和 `.data-modal` 都有 `max-height` + `overflow: auto`；`.modal-close` 改为 sticky，`.data-modal-actions` sticky 在底部，关闭/预览/确认始终可操作。
 - 销售录入和经营记录两个页面保持挂载（`hidden` 切换），切换页面后记录列表的展开状态保留；商品、批次、折叠状态在 React state 里。
+
+数据底表的业务视图与技术视图（T12）：
+
+- 每张表都有业务名称、用途（`description`）、来源（`source`，如“种子数据 + 店主编辑”）、修改影响（`impact`，如“选品试销”）、更新时间（`updated_at` 或 `created_at` 的最大值，没有时间列时显示“无时间列”）。
+- 每列都有中文业务名（`label`）和格式（`format`：money/date/datetime/int/number/percent/bool/json/csv）。业务视图用中文列名 + 格式化值（¥1,234.50、8.0%、是/否、JSON 折叠）；技术视图用原始字段名 + 数据库类型 + 原始值。两者读同一批行，记录和数值一致。
+- 配置表单的数值字段带单位、范围和步长（`configFieldMeta`），前端 input 的 min/max/step 和服务端 `validateConfigChanges` 用同一份；超范围时前后端给出同样的错误（如“转化率 不能大于 1（0–1，0.08 表示 8%）”）。
+- 原始数据核查能力保留：技术视图、JSON 折叠、写入预览的前后值都不受业务化展示影响。
