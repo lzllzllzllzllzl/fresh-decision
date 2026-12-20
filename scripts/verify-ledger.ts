@@ -8,7 +8,7 @@ import type { Snapshot } from '../src/lib/types';
 
 /**
  * 销售录入的入账状态验证（整改 T03）。在独立的测试会话里用合成数据走完：
- *   保存 → 已保存，未写入 → 预览并写入 → 已写入 → 重复写入被拦截 → 撤销（含当日总额）→ 已撤销或需修正
+ *   保存 → 已保存、未入账 → 预览并写入 → 已写入 → 重复写入被拦截 → 撤销（含当日总额）→ 已撤销或需修正
  *   → 修改后保存仍是需修正 → 重新写入 → 被后来的写入覆盖 → 撤销后数字恢复。
  * 数据要求：实际流水和当日总额是全店共用的表，所以只写“种子流水最后一天”，数量和单价与种子里同一行完全相同，
  * 验证期间预测和图表的数字不会变。跑完后把测试碰过的行恢复成运行前的样子，并删除测试会话的录入、预览和审计记录；
@@ -129,7 +129,7 @@ async function main(){
   await remember();
 
   if(staging){
-    // 三条记录给页面截图用：已撤销或需修正（写入后撤销）、已保存未写入（只保存，日期是营业日）、已写入实际流水。
+    // 三条记录给页面截图用：已撤销或需修正（写入后撤销）、已保存未入账（只保存，日期是营业日）、已写入实际流水。
     assert.ok([...salesBefore.values(),...totalsBefore.values()].every(value=>value===null),`种子里 ${ledgerDate} 已经有实际流水或当日总额，测试写入会覆盖它们，不能用 --stage`);
     const stale=await save(doc('cherry','车厘子500g',{merchant:'入账验证：已撤销'}),fingerprintOf(),`${marker}已撤销.jpg`);
     assert.equal(stale.status,200,stale.body.error);
@@ -159,7 +159,7 @@ async function main(){
   assert.equal(saved.status,200,saved.body.error);
   assert.equal(saved.body.duplicate,false);assert.equal(saved.body.revised,false);
   assert.equal(await statusOf(saved.body.importId),'saved');
-  passed('保存后是“已保存，未写入”，实际流水和当日总额里还没有数据',
+  passed('保存后是“已保存、未入账”，实际流水和当日总额里还没有数据',
     {status:'saved',sales:await count('SELECT count(*)::int AS n FROM daily_sales_actual WHERE import_id=$1',[saved.body.importId])});
   // 2. 内容相同（只是键的顺序不同）再次保存：不重复
   const {scope,saleDate,receiptNumber,merchant,totalAmount,items,rawText,warnings}=first;

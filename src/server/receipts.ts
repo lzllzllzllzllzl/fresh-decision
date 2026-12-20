@@ -40,7 +40,7 @@ async function importStates(sessionId:string,rows:ImportRow[]):Promise<Map<strin
     for(const row of sales)state(String(row.import_id)).salesInEffect=Number(row.n);
     for(const row of totals)state(String(row.import_id)).totalInEffect=true;
     for(const id of previews.map(row=>String(row.payload?.importId??'')))if(id)state(id).everWritten=true;
-  } catch { /* 写入相关的表尚未迁移：全部按“已保存，未写入”处理 */ }
+  } catch { /* 写入相关的表尚未迁移：全部按“已保存、未入账”处理 */ }
   return result;
 }
 /** 按实际数据判定入账状态：内容全部生效才是已写入；写入过但已不生效是已撤销或需修正。 */
@@ -92,7 +92,7 @@ export async function saveReceipt(options:{
   let revised=false;
   let recordId=inserted[0]?.id ? String(inserted[0].id) : '';
   if(!inserted.length) {
-    // 同一张单据再次保存：内容相同就不重复保存；内容改过就更新原记录，让它回到“未写入”并等待重新写入。
+    // 同一张单据再次保存：内容相同就不重复保存；内容改过就更新原记录，让它回到“未入账”并等待重新写入。
     // created_at 重新计时：写入时间早于它的数据不再算这份录入的生效内容。
     const existing=await database().query('SELECT id, document FROM sales_imports WHERE session_id=$1 AND fingerprint=$2',[options.sessionId,fingerprint]) as Record<string,unknown>[];
     recordId=String(existing[0]?.id??'');

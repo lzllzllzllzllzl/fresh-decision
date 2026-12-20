@@ -31,12 +31,12 @@ export type ReceiptDocument=z.infer<typeof receiptSchema>;
  */
 export type ImportStatus='draft'|'saved'|'written'|'stale';
 export const importStatusLabels:Record<ImportStatus,string>={
-  draft:'待核对草稿',saved:'已保存，未写入',written:'已写入实际流水',stale:'已撤销或需修正',
+  draft:'待核对草稿',saved:'已保存、未入账',written:'已写入实际流水',stale:'已撤销或需修正',
 };
 export interface SalesImport {
   id:string; sessionId:string; filename:string; source:'image'|'text';
   document:ReceiptDocument; createdAt:string;
-  /** 入账状态；旧服务端不返回时按“已保存，未写入”处理。 */
+  /** 入账状态；旧服务端不返回时按“已保存、未入账”处理。 */
   status?:ImportStatus;
 }
 export const importStatusOf=(record:SalesImport):ImportStatus=>record.status??'saved';
@@ -125,7 +125,7 @@ export function ledgerOf(records:SalesImport[]):{ledger:LedgerState;ledgerNote:s
   const stale=count('stale');
   if(stale)parts.push(`${stale} 份已撤销或需修正`);
   const saved=count('saved');
-  if(saved)parts.push(`${saved} 份已保存、尚未写入`);
+  if(saved)parts.push(`${saved} 份已保存、尚未入账`);
   return {ledger:written?'mixed':stale?'stale':'saved',ledgerNote:parts.join('，')};
 }
 export function summarizeImports(records:SalesImport[],saleDate:string) {

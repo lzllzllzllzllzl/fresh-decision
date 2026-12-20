@@ -6,13 +6,21 @@ import { TABLE_SPECS } from '../src/server/tables';
 test('读取失败且没有旧记录时显示“读不到”，不落到“还没有记录”', () => {
   assert.deepEqual(recordsView('error', 0), { kind: 'failed' });
   assert.deepEqual(recordsView('loading', 0), { kind: 'loading' });
-  assert.deepEqual(recordsView('ready', 0), { kind: 'empty' });
+  assert.deepEqual(recordsView('ready', 0), { kind: 'empty', elsewhere: undefined });
   assert.deepEqual(recordsView('ready', 3), { kind: 'list', stale: false });
 });
 
 test('手里有上次的记录时，刷新失败或刷新中都继续显示，并标注是旧的', () => {
   assert.deepEqual(recordsView('error', 2), { kind: 'list', stale: true });
   assert.deepEqual(recordsView('loading', 2), { kind: 'list', stale: true });
+});
+
+test('空状态区分“当前会话没有、别的会话有”和“整个店都还没有”', () => {
+  // 全店有 13 条、本会话 0 条：是范围问题，不能说成“还没人用过”
+  assert.deepEqual(recordsView('ready', 0, 13), { kind: 'empty', elsewhere: 13 });
+  assert.deepEqual(recordsView('ready', 0, 0), { kind: 'empty', elsewhere: 0 });
+  // 不知道全店有多少时不下结论
+  assert.deepEqual(recordsView('ready', 0, undefined), { kind: 'empty', elsewhere: undefined });
 });
 
 test('底表的范围说明区分全店共用和本店全部会话', () => {

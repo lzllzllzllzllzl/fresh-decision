@@ -6,6 +6,8 @@ type Props = {
   records: ActionRecord[];
   /** 经营记录的读取情况：读取失败时要和“还没有记录”分开显示。 */
   loadState: LoadState;
+  /** 全店经营记录的总行数（底表接口给的），用来区分“本会话没有”和“整个店都还没有”；读不到时不传。 */
+  storeCount?: number;
   strategyNames: Record<Strategy, string>;
   scenarios: { id: Scenario; label: string; detail: string }[];
   money: (n: number) => string;
@@ -55,14 +57,14 @@ function signedMoney(value: number, money: (n: number) => string) {
   return `${value >= 0 ? '+' : '-'}¥${money(Math.abs(value))}`;
 }
 
-export default function HistoryWorkspace({ records, loadState, strategyNames, scenarios, money, onBackfill, onRetry, onReview, onGoToday }: Props) {
+export default function HistoryWorkspace({ records, loadState, storeCount, strategyNames, scenarios, money, onBackfill, onRetry, onReview, onGoToday }: Props) {
   const sorted = [...records].sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt));
   const filled = sorted.filter(record => record.actuals);
   const actualTotal = filled.reduce((sum, record) => sum + (record.actuals?.revenue ?? 0), 0);
   const latest = filled[0];
   const latestDiff = latest ? (latest.actuals?.revenue ?? 0) - latest.plan.estimatedTodayRevenue : null;
   const latestPct = latest && latest.plan.estimatedTodayRevenue ? (latestDiff! / latest.plan.estimatedTodayRevenue) * 100 : null;
-  const view = recordsView(loadState, sorted.length);
+  const view = recordsView(loadState, sorted.length, storeCount);
   // 没读到记录时，概览里的数字不代表“没有”，显示成 —。
   const count = (value: number) => (view.kind === 'list' ? value : '—');
 
@@ -153,7 +155,7 @@ export default function HistoryWorkspace({ records, loadState, strategyNames, sc
           <h2>每一次采用，都留下可对照的结果</h2>
           <p className="history-scope">经营记录按浏览器会话保存：这里只显示当前会话采用的方案，换浏览器或清除站点数据后看不到它们。上方那条是示例，不计入下面的条数。</p>
         </div>
-        <span>{view.kind === 'list' ? `${sorted.length} 条` : view.kind === 'failed' ? '读取失败' : '读取中…'}</span>
+        <span>{view.kind==='list'?`${sorted.length} 条`:view.kind==='empty'?'0 条':view.kind==='failed'?'读取失败':'读取中…'}</span>
       </div>
 
       {view.kind === 'failed' && <div className="history-empty is-error" role="alert">
@@ -171,8 +173,12 @@ export default function HistoryWorkspace({ records, loadState, strategyNames, sc
       {view.kind === 'empty' && <div className="history-empty">
         <span className="history-empty-icon"><ClipboardList size={22}/></span>
         <div>
-          <h3>这个会话还没有经营记录</h3>
-          <p>示例记录已经展示完整流程；在今日经营采用一次方案，就能生成这个会话的第一条记录。</p>
+          <h3>{view.elsewhere ? '当前会话还没有经营记录' : view.elsewhere === 0 ? '还没有任何会话采用过方案' : '这个会话还没有经营记录'}</h3>
+          <p>{view.elsewhere
+            ? `本店其他会话已经采用过方案（共 ${view.elsewhere} 条，可在“数据底表 → 经营记录”查看）。经营记录按会话保存，在今日经营采用一次方案，这里就会出现这个会话的第一条记录。`
+            : view.elsewhere === 0
+              ? '在今日经营采用一次方案，就会生成第一条经营记录；上方那条只是示例。'
+              : '示例记录已经展示完整流程；在今日经营采用一次方案，就能生成这个会话的第一条记录。'}</p>
         </div>
         <button onClick={onGoToday}>去今日经营<ArrowRight size={14}/></button>
       </div>}

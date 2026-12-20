@@ -7,14 +7,22 @@ export type Scope = 'store' | 'session';
 /** 从接口读取的三种情况。读取失败不能当成“还没有记录”。 */
 export type LoadState = 'loading' | 'ready' | 'error';
 
-export type RecordView = { kind: 'loading' | 'failed' | 'empty' } | { kind: 'list'; stale: boolean };
+export type RecordView =
+  | { kind: 'loading' | 'failed' }
+  /** elsewhere：其他会话里的记录数，用来区分“当前范围没有”和“整个店都还没有”；不知道时为 undefined。 */
+  | { kind: 'empty'; elsewhere?: number }
+  | { kind: 'list'; stale: boolean };
 
 /**
  * 记录列表该显示什么：读到了就列表或空状态；没读到但手里有上次的记录，就继续显示并标注是旧的；
  * 既没读到也没有旧记录时，按读取中或读取失败区分，不落到“还没有记录”。
+ * storeCount 是全店这张表的总行数（底表接口给的），用来判断别的会话有没有记录。
  */
-export function recordsView(state: LoadState, count: number): RecordView {
-  if (state === 'ready') return count ? { kind: 'list', stale: false } : { kind: 'empty' };
+export function recordsView(state: LoadState, count: number, storeCount?: number): RecordView {
+  if (state === 'ready') {
+    if (count) return { kind: 'list', stale: false };
+    return { kind: 'empty', elsewhere: storeCount === undefined ? undefined : Math.max(0, storeCount) };
+  }
   if (count > 0) return { kind: 'list', stale: true };
   return { kind: state === 'error' ? 'failed' : 'loading' };
 }

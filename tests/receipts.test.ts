@@ -26,12 +26,12 @@ test('缺失字段与金额不符需要核对，不补造单品数量',()=>{
   assert.ok(!receiptSchema.safeParse({...document,totalAmount:-1}).success);
   assert.equal(receiptIssues({...document,items:[{...document.items[0],unit:'斤'}]}).length,1);
 });
-test('入账状态：旧记录没有 status 时按“已保存，未写入”处理，四个状态的叫法固定',()=>{
+test('入账状态：旧记录没有 status 时按“已保存、未入账”处理，四个状态的叫法固定',()=>{
   assert.equal(importStatusOf(row(document,'1')),'saved');
   assert.equal(importStatusOf({...row(document,'1'),status:'written'}),'written');
-  assert.deepEqual(importStatusLabels,{draft:'待核对草稿',saved:'已保存，未写入',written:'已写入实际流水',stale:'已撤销或需修正'});
+  assert.deepEqual(importStatusLabels,{draft:'待核对草稿',saved:'已保存、未入账',written:'已写入实际流水',stale:'已撤销或需修正'});
 });
-test('入账情况按份数说明：全部写入才算已写入，已撤销和未写入的分开计',()=>{
+test('入账情况按份数说明：全部写入才算已写入，已撤销和未入账的分开计',()=>{
   assert.deepEqual(ledgerOf([]),{ledger:'none',ledgerNote:''});
   const written={...row(document,'1'),status:'written' as const};
   assert.deepEqual(ledgerOf([written]),{ledger:'written',ledgerNote:'已写入实际流水'});
@@ -39,14 +39,14 @@ test('入账情况按份数说明：全部写入才算已写入，已撤销和�
   assert.equal(ledgerOf([stale]).ledger,'stale');
   const mixed=ledgerOf([written,{...row(document,'3'),status:'saved' as const},stale]);
   assert.equal(mixed.ledger,'mixed');
-  assert.equal(mixed.ledgerNote,'1 份已写入实际流水，1 份已撤销或需修正，1 份已保存、尚未写入');
+  assert.equal(mixed.ledgerNote,'1 份已写入实际流水，1 份已撤销或需修正，1 份已保存、尚未入账');
 });
 test('首页提示：没写入的金额只是录入记录，写入了才说明对预测的影响',()=>{
   const summary:ReceiptDocument={...document,scope:'day-summary',totalAmount:2100,items:[]};
   const saved=summarizeImports([{...row(summary,'1'),status:'saved'}],'2026-12-06');
   assert.equal(saved.amount,2100);
   assert.equal(saved.ledger,'saved');
-  assert.equal(salesBannerNote(saved),'1 份已保存、尚未写入，只是录入记录：预测和数据底表还没有用它，写入实际流水后才生效。');
+  assert.equal(salesBannerNote(saved),'1 份已保存、尚未入账，只是录入记录：预测和数据底表还没有用它，写入实际流水后才生效。');
   const undone=summarizeImports([{...row(summary,'1'),status:'stale'}],'2026-12-06');
   assert.match(salesBannerNote(undone),/^1 份已撤销或需修正，只是录入记录/);
   const written=summarizeImports([{...row(summary,'1'),status:'written'}],'2026-12-06');
@@ -54,7 +54,7 @@ test('首页提示：没写入的金额只是录入记录，写入了才说明�
   assert.equal(salesBannerNote(written),'全天汇总已写入数据底表；当日总额用于复盘，不参与单品预测。');
   const receipts=summarizeImports([row(document,'1'),{...row({...document,totalAmount:10,items:[]},'2'),status:'written' as const}],'2026-12-06');
   assert.equal(receipts.ledger,'mixed');
-  assert.match(salesBannerNote(receipts),/1 份已写入实际流水，1 份已保存、尚未写入/);
+  assert.match(salesBannerNote(receipts),/1 份已写入实际流水，1 份已保存、尚未入账/);
   assert.equal(summarizeImports([row(document,'1')],'2026-12-07').ledger,'none');
   assert.equal(summarizeImports([row(document,'1')],'2026-12-07').amount,null);
 });

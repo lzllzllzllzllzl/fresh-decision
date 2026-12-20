@@ -113,7 +113,7 @@
   .upload-steps i { display: none; }
 }
 
-/* 销售录入的入账状态标签：草稿 / 已保存未写入 / 已写入 / 已撤销或需修正 */
+/* 销售录入的入账状态标签：草稿 / 已保存未入账 / 已写入 / 已撤销或需修正 */
 .sales-status { display: inline-flex; align-items: center; flex-shrink: 0; font-size: 10px; line-height: 1.4; padding: 3px 8px; border-radius: 10px; white-space: nowrap; border: 1px solid transparent; }
 .sales-status.is-draft { color: #7a6a4f; background: #f1e9d8; border-color: #e2d3b4; }
 .sales-status.is-saved { color: #5f6f8f; background: #e8ecf3; border-color: #cfd7e6; }
