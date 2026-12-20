@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowRight, Megaphone, MessageCircle, Package, PencilLine, RefreshCw, ShoppingBag, Sparkles, Users, Workflow } from 'lucide-react';
 import type { DailyPlan, Scenario, Snapshot } from './lib/types';
+import { buildActionPlan } from './lib/actions';
+import ChainActionPlan from './ChainActionPlan';
 import {
   answerService,
   planPromotion,
@@ -78,6 +80,8 @@ export default function ChainWorkspace({ snapshot, plan, scenario, refreshKey = 
   }, [scenario, selectionBudget, promotionBudget, objective, refreshKey]);
 
   const view = data ?? fallback;
+  // 统一行动单：同一场活动只算一次成本，三笔预算分开列，并给出库存与到期时间的可行性提示。
+  const actionPlan = useMemo(() => buildActionPlan({ snapshot, promotion: view.promotion, acquisition: view.acquisition, selection: view.selection, plan }), [snapshot, view.promotion, view.acquisition, view.selection, plan]);
   const serviceConfig = useMemo(() => ({ ...staticChainConfig(), servicePolicies: view.service.policies }), [view.service.policies]);
   const topSelection = summarizeSelection(view.selection.rows);
   // 投放摘要：上限和已分配是两件事，订单按类型分开写（两类客单价不同，不合成一个收入数）。
@@ -117,6 +121,8 @@ export default function ChainWorkspace({ snapshot, plan, scenario, refreshKey = 
       </div>
       <div className="chain-map-foot"><Workflow size={14} /><span>六个节点共用同一份 Neon 快照与工具证据；下面四张卡都可以直接问助手。</span>{loading && <span className="chain-loading"><RefreshCw size={12} className="spin" />更新中</span>}</div>
     </section>
+
+    <ChainActionPlan plan={actionPlan} onAsk={text => { void onAsk(text); }} />
 
     <div className="chain-grid">
       <section className="chain-card" id="chain-selection">

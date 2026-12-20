@@ -209,6 +209,10 @@ export interface AcquisitionAction {
   orderType: OrderType;
   orderTypeLabel: string;
   estimatedRevenue: number;
+  /** 对应的投放渠道 id；同一场活动用同一个 id，统一行动单靠它去重。 */
+  channelId?: string;
+  /** 与投放卡是同一场活动（成本只算一次）；同一渠道的另一种活动为 false。 */
+  sameActivity?: boolean;
   /** 和投放卡里对应渠道的关系：是同一场活动，还是同一渠道的另一种活动。 */
   relation: string;
   /** 上面这句的短标签，放在表格单元格里；完整说明在表格下方。 */
@@ -661,7 +665,7 @@ export function suggestAcquisition(snapshot: Snapshot, config: ChainConfig = sta
       action: segment.id === 'group' && expiringNames ? `临期${expiringNames}团购专场` : preset.action,
       channel: preset.channel, cost, estimatedReach, estimatedConversions,
       avgTicket: segment.avgTicket, orderType, orderTypeLabel: orderTypeLabels[orderType],
-      estimatedRevenue: money(estimatedConversions * segment.avgTicket), relation,
+      estimatedRevenue: money(estimatedConversions * segment.avgTicket), channelId: shared?.id ?? sameChannel?.id, sameActivity: Boolean(shared), relation,
       relationShort: shared ? `同一场活动（投放卡“${shared.name}”1 ${shared.unit}）` : sameChannel ? `同一渠道的另一种活动（投放卡“${sameChannel.name}”）` : '投放卡里没有对应的活动', reason: preset.reason,
     };
   });

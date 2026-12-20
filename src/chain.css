@@ -143,3 +143,28 @@
 .chain-relations { font-size: 9.5px; color: #7d8a6f; line-height: 1.7; margin: 6px 0 0; }
 .chain-relations span { display: block; }
 .chain-relations b { color: #52783d; font-weight: 600; }
+
+/* 统一经营行动单：本次计划做什么、钱花在哪、哪些结果已经计入主方案 */
+.chain-actions { margin-top: 16px; padding: 16px; background: #fbfaf2; border: 1px solid #e4e0cf; border-radius: 6px; min-width: 0; }
+.chain-actions-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.chain-actions-head h3 { font-family: "Songti SC", "Noto Serif SC", serif; font-size: 16px; color: #2a4831; margin: 3px 0 4px; }
+.chain-actions-head p { font-size: 10.5px; color: #5a7151; line-height: 1.8; margin: 0; max-width: 900px; }
+.chain-actions-badge { display: inline-flex; align-items: center; gap: 5px; font-size: 9.5px; color: #52783d; background: #eaf0dc; border: 1px solid #d3ddbb; border-radius: 10px; padding: 4px 9px; white-space: nowrap; }
+.chain-pools { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 12px 0; }
+.chain-pool { background: #fffdf6; border: 1px solid #e6ddcb; border-radius: 5px; padding: 8px 10px; }
+.chain-pool span { display: block; font-size: 9.5px; color: #8a9182; }
+.chain-pool strong { display: block; font-size: 15px; color: #2f4a35; margin: 2px 0; }
+.chain-pool small { display: block; font-size: 9px; color: #8a9182; line-height: 1.6; }
+.chain-pool.is-independent { background: #f4f1e4; border-style: dashed; }
+.chain-action-table td { font-size: 10px; line-height: 1.6; }
+.chain-duplicates { margin-top: 10px; padding: 9px 11px; background: #f2f6e8; border-left: 3px solid #8aa86b; border-radius: 3px; font-size: 10px; color: #4f6344; }
+.chain-duplicates strong { display: block; margin-bottom: 4px; color: #3f5a35; }
+.chain-duplicates p { margin: 2px 0; line-height: 1.7; }
+.chain-feasibility { margin-top: 10px; padding: 9px 11px; background: #fdf6ec; border-left: 3px solid #d9a86c; border-radius: 3px; font-size: 10px; color: #6f5a3c; }
+.chain-feasibility strong { display: block; margin-bottom: 4px; color: #8a5a2b; }
+.chain-feasibility p { display: flex; align-items: flex-start; gap: 6px; margin: 3px 0; line-height: 1.7; }
+.chain-feasibility p.is-warn { color: #9a4f2c; }
+.chain-feasibility svg { flex: none; margin-top: 2px; }
+.chain-actions-note { font-size: 9.5px; color: #8a9182; line-height: 1.7; margin: 8px 0 0; }
+@media (max-width: 1200px) { .chain-pools { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 620px) { .chain-pools { grid-template-columns: 1fr; } .chain-actions-head { flex-direction: column; } }
