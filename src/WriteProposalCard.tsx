@@ -4,12 +4,11 @@ import type { WritePreview, WriteProposal } from './lib/writeTypes';
 import { writeCommit, writePreview } from './lib/writeClient';
 import { formatDiffValue } from './lib/writeLogic';
 
-export default function WriteProposalCard({ proposal, sessionId, disabled, onCommitted, onNeedToken }: {
+export default function WriteProposalCard({ proposal, sessionId, disabled, onCommitted }: {
   proposal: WriteProposal;
   sessionId: string;
   disabled?: boolean;
   onCommitted: () => void;
-  onNeedToken: () => void;
 }) {
   const [phase, setPhase] = useState<'idle' | 'preview' | 'committing' | 'committed' | 'cancelled'>('idle');
   const [preview, setPreview] = useState<WritePreview | null>(null);
@@ -21,7 +20,6 @@ export default function WriteProposalCard({ proposal, sessionId, disabled, onCom
       setPreview(await writePreview(proposal.kind, proposal.payload, sessionId));
       setPhase('preview');
     } catch (err) {
-      if ((err as Error).name === 'WriteTokenMissing') { onNeedToken(); return; }
       setError(err instanceof Error ? err.message : '预览失败');
     }
   }
@@ -35,7 +33,6 @@ export default function WriteProposalCard({ proposal, sessionId, disabled, onCom
       setPhase('committed');
       onCommitted();
     } catch (err) {
-      if ((err as Error).name === 'WriteTokenMissing') { onNeedToken(); setPhase('preview'); return; }
       setError(err instanceof Error ? err.message : '写入失败');
       setPhase('preview');
     }

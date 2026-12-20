@@ -136,7 +136,7 @@ flowchart LR
 
 ## 7. 发布与运行
 
-环境变量：`DATABASE_URL`、`DEEPSEEK_API_KEY`、`DEEPSEEK_MODEL`、`DEEPSEEK_BASE_URL`、`STORE_WRITE_TOKEN`（写入口令，生产必填）。`vercel.json` 把 `/api/writes/*` 重写到 `api/writes.ts`，本地 dev server 同样按前缀分发。
+环境变量：`DATABASE_URL`、`DEEPSEEK_API_KEY`、`DEEPSEEK_MODEL`、`DEEPSEEK_BASE_URL`。`vercel.json` 把 `/api/writes/*` 重写到 `api/writes.ts`，本地 dev server 同样按前缀分发。
 
 GitHub 默认创建独立私有仓库，连接 Vercel。Vercel 前端构建 `npm run build` 输出 `dist`，服务端使用 API Functions，生产和预览环境配置凭证。
 
@@ -172,9 +172,9 @@ GitHub Pages 镜像由 `.github/workflows/deploy-pages.yml` 在每次推送到 `
 
 所有写业务表的操作走同一个入口 `api/writes.ts`，实现集中在 `src/server/writes.ts`：
 
-- `POST /api/writes/preview`：`{kind, payload, sessionId}`。服务端用 zod 校验，计算 before/after diff 和提示，存入 `write_previews`，返回 `{previewId, kind, summary, rows, warnings}`。不需要口令。payload 带 `importId` 的销售流水和当日总额，如果这份录入已经全部写入、之后也没有改过，返回 409，不生成重复写入的预览。
-- `POST /api/writes/commit`：`{previewId, sessionId}` + 请求头 `X-Store-Token`。校验口令（`timingSafeEqual`）、预览属于当前会话、未提交过、未过期；在一个事务里写业务表、`write_audit` 并标记预览已提交。口令错误返回 403，其余冲突返回 409。
-- `POST /api/writes/undo`：`{auditId, sessionId}` + 口令。支持销售流水和当日总额：写入前是种子或空就删掉实际行，否则恢复到写入前的实际值；撤销本身也记一条 `source='undo'` 的审计。页面按后写先撤的顺序逐条撤销，中途失败时重试只处理剩下的。撤销只恢复数字，不恢复上一份录入的关联。
+- `POST /api/writes/preview`：`{kind, payload, sessionId}`。服务端用 zod 校验，计算 before/after diff 和提示，存入 `write_previews`，返回 `{previewId, kind, summary, rows, warnings}`。payload 带 `importId` 的销售流水和当日总额，如果这份录入已经全部写入、之后也没有改过，返回 409，不生成重复写入的预览。
+- `POST /api/writes/commit`：`{previewId, sessionId}`。校验预览属于当前会话、未提交过、未过期；在一个事务里写业务表、`write_audit` 并标记预览已提交，冲突返回 409。
+- `POST /api/writes/undo`：`{auditId, sessionId}`。支持销售流水和当日总额：写入前是种子或空就删掉实际行，否则恢复到写入前的实际值；撤销本身也记一条 `source='undo'` 的审计。页面按后写先撤的顺序逐条撤销，中途失败时重试只处理剩下的。撤销只恢复数字，不恢复上一份录入的关联。
 - 撤销入口不只在成功提示条里：销售录入页的记录列表对“最近一次写入”的记录显示“撤销这次写入”，离开提示条也能撤；撤销后记录回到“已撤销或需修正”。
 
 本轮支持的 `kind`：
@@ -188,7 +188,7 @@ GitHub Pages 镜像由 `.github/workflows/deploy-pages.yml` 在每次推送到 `
 
 配置表的字段白名单和类型在 `src/lib/writeLogic.ts` 的 `configFields` 里写死：未知字段直接报错，不进入 SQL；数字必须非负、整数位必须是整数、损耗风险只能是低/中/高、布尔按真假归一。新增行还要通过必填字段检查和 ID 格式检查。
 
-口令由 `STORE_WRITE_TOKEN` 提供：生产环境未配置时写入直接拒绝；本地开发未配置时放行，方便联调。前端把口令存在 sessionStorage（`src/lib/writeClient.ts`），关闭浏览器即失效。
+写入不设口令：公开演示站点依赖“预览 → 人工确认 + 会话绑定 + 字段白名单 + 审计 + 可撤销”防止误写和模型越权；若未来用于真实多门店，需要在写入接口前补登录态或门店鉴权。
 
 大模型只能“提议”：`propose_sales_entry` 工具返回提案对象，`runAssistant` 把它放进 `ChatResult.proposals`，页面用 `WriteProposalCard` 展示“查看变更 → 确认写入”。没有配置 `DEEPSEEK_API_KEY` 或模型调用失败时，`parseSalesStatement()` 用规则解析“商品 + 盒数”这类明确说法生成同样的提案，并明确标注“模型暂时不可用，按规则整理”；解析不出就不提议。
 

@@ -99,10 +99,9 @@ function changedFields(table: string, fields: string[], draft: Row, original: Ro
   return changes;
 }
 
-export default function DataWorkspace({ sessionId, onConfigChanged, onNeedToken, tableRequest, onGoSales, onAsk }: {
+export default function DataWorkspace({ sessionId, onConfigChanged, tableRequest, onGoSales, onAsk }: {
   sessionId: string;
   onConfigChanged?: () => void;
-  onNeedToken?: () => void;
   /** 其他页面要求打开某张表（比如全链路页的“修改配置”）；nonce 让重复点击同一张表也能生效。 */
   tableRequest?: { name: string; nonce: number } | null;
   onGoSales?: () => void;
@@ -211,8 +210,7 @@ export default function DataWorkspace({ sessionId, onConfigChanged, onNeedToken,
         setPreview(await writePreview('config.upsert', { table: editor.table, id: editor.id, changes }, sessionId));
       }
     } catch (err) {
-      if ((err as Error).name === 'WriteTokenMissing') onNeedToken?.();
-      else setWriteError(err instanceof Error ? err.message : '预览失败');
+      setWriteError(err instanceof Error ? err.message : '预览失败');
     } finally { setWriteBusy(false); }
   }
   async function runCommit() {
@@ -225,8 +223,7 @@ export default function DataWorkspace({ sessionId, onConfigChanged, onNeedToken,
       setVersion(value => value + 1);
       onConfigChanged?.();
     } catch (err) {
-      if ((err as Error).name === 'WriteTokenMissing') onNeedToken?.();
-      else setWriteError(err instanceof Error ? err.message : '写入失败');
+      setWriteError(err instanceof Error ? err.message : '写入失败');
     } finally { setWriteBusy(false); }
   }
 
@@ -245,11 +242,11 @@ export default function DataWorkspace({ sessionId, onConfigChanged, onNeedToken,
         <h2>数据底表</h2>
         <p>店长可以直接看到网站背后的 Neon 表。想改数据从这里进：录销售流水、改经营配置、或直接对助手说。每次写入都先预览再确认。</p>
       </div>
-      <span className="data-badge"><Database size={13} />白名单 · 写入需口令</span>
+      <span className="data-badge"><Database size={13} />白名单 · 预览后写入</span>
     </section>
 
     <section className="data-write-panel">
-      <div className="data-write-head"><PencilLine size={16} /><strong>写入数据</strong><span>三个入口，都要先预览变更、再用门店口令确认</span></div>
+      <div className="data-write-head"><PencilLine size={16} /><strong>写入数据</strong><span>三个入口，都要先预览变更、再确认写入</span></div>
       <div className="data-write-paths">
         <button className="data-write-path" onClick={() => onGoSales?.()}>
           <span className="data-write-icon"><ScanLine size={17} /></span>
@@ -336,7 +333,7 @@ export default function DataWorkspace({ sessionId, onConfigChanged, onNeedToken,
       <button disabled={offset + limit >= data.total} onClick={() => setOffset(offset + limit)}>下一页</button>
     </div>}
 
-    <p className="data-note">店铺、商品、批次、销售、行情等表只读；选品候选、投放渠道、客群、客服政策四张配置表可以编辑，预览变更后用门店口令确认，每次写入都记在「写入审计」。{autoRefresh ? '每 10 秒自动刷新。' : '自动刷新已关闭。'}经营记录、销售录入、投放记录、写入审计按浏览器会话保存，这里列出的是本店全部会话的行，标“本会话”的是当前浏览器会话；其余的表全店共用。</p>
+    <p className="data-note">店铺、商品、批次、销售、行情等表只读；选品候选、投放渠道、客群、客服政策四张配置表可以编辑，预览变更后确认即可写入，每次写入都记在「写入审计」。{autoRefresh ? '每 10 秒自动刷新。' : '自动刷新已关闭。'}经营记录、销售录入、投放记录、写入审计按浏览器会话保存，这里列出的是本店全部会话的行，标“本会话”的是当前浏览器会话；其余的表全店共用。</p>
 
     {editor && <div className="data-modal-backdrop" onClick={() => { if (!writeBusy) setEditor(null); }}>
       <div className="data-modal" role="dialog" aria-modal="true" aria-label={editor.mode === 'insert' ? '新增配置行' : '编辑配置行'} onClick={event => event.stopPropagation()}>
@@ -366,7 +363,7 @@ export default function DataWorkspace({ sessionId, onConfigChanged, onNeedToken,
           {preview && <button disabled={writeBusy} onClick={() => setPreview(null)}>返回修改</button>}
           <button disabled={writeBusy} onClick={() => setEditor(null)}>关闭</button>
         </div>
-        <p className="write-note">写入需要门店口令；大模型和页面都不能跳过确认。</p>
+        <p className="write-note">写入前必须预览并确认；大模型和页面都不能跳过确认。</p>
       </div>
     </div>}
   </div>;

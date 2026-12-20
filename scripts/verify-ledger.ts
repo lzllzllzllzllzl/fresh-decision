@@ -25,7 +25,6 @@ const staging=args.includes('--stage');
 const cleanupOnly=args.includes('--cleanup');
 const sessionId=cleanupOnly?args[args.indexOf('--cleanup')+1]??'':randomUUID();
 assert.match(sessionId,/^[0-9a-f-]{36}$/,'测试会话 ID 必须是 UUID');
-const token=process.env.STORE_WRITE_TOKEN||'';
 const marker='入账验证-';
 const fingerprintOf=()=>createHash('sha256').update(randomUUID()).digest('hex');
 type Row=Record<string,unknown>;
@@ -35,7 +34,7 @@ const one=async(text:string,params:unknown[]=[])=>(await rows(text,params))[0];
 const count=(text:string,params:unknown[]=[])=>one(text,params).then(row=>Number(row?.n??0));
 
 async function call<T>(path:string,data:unknown):Promise<{status:number;body:T&{error?:string}}> {
-  const res=await fetch(`${target}${path}`,{method:'POST',headers:{'Content-Type':'application/json',...(token?{'x-store-token':token}:{})},
+  const res=await fetch(`${target}${path}`,{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({...data as object,sessionId}),signal:AbortSignal.timeout(60000)});
   return {status:res.status,body:await res.json() as T&{error?:string}};
 }

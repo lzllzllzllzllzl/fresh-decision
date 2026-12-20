@@ -103,7 +103,7 @@ export default function ChainWorkspace({ snapshot, plan, scenario, refreshKey = 
         <div>
           <span className="eyebrow">FULL-CHAIN COPILOT <span>选品 → 投放 → 获客 → 客服 → 交易 → 库存</span></span>
           <h2>一条链路，六个节点</h2>
-          <p>六个节点各管一件经营任务：进什么、推广怎么花、新客和召回、售后、今天怎么定价、明天进多少。数字来自确定性工具，AI 只做取舍和解释；配置参数可以在数据底表里改，写操作都要预览和口令。</p>
+          <p>六个节点各管一件经营任务：进什么、推广怎么花、新客和召回、售后、今天怎么定价、明天进多少。数字来自确定性工具，AI 只做取舍和解释；配置参数可以在数据底表里改，写操作都要先预览再确认。</p>
         </div>
         <div className="chain-map-tools">
           {onEditConfig && <button className="chain-edit-config" onClick={onEditConfig}><PencilLine size={12} />修改配置</button>}

@@ -37,9 +37,9 @@ const blankDocument=(date:string):ReceiptDocument=>({
   scope:'day-summary',saleDate:date,receiptNumber:null,merchant:null,totalAmount:null,items:[],rawText:'手动录入销售记录',warnings:[],
 });
 
-export default function SalesWorkspace({sessionId,date,records,loadState,storeCount,onSaved,onReload,onReview,onWrote,onNeedToken}:{
+export default function SalesWorkspace({sessionId,date,records,loadState,storeCount,onSaved,onReload,onReview,onWrote}:{
   sessionId:string;date:string;records:SalesImport[];loadState:LoadState;storeCount?:number;onSaved:(records:SalesImport[])=>void;onReload?:()=>void;onReview:()=>void;
-  onWrote?:()=>void;onNeedToken?:()=>void;
+  onWrote?:()=>void;
 }){
   const [mode,setMode]=useState<'image'|'text'>('image');
   const [image,setImage]=useState('');
@@ -145,9 +145,8 @@ export default function SalesWorkspace({sessionId,date,records,loadState,storeCo
       for(const write of plan.writes)next.push(await writePreview(write.kind,write.payload,sessionId));
       setPreviews(next);
     }catch(e){
-      if((e as Error).name==='WriteTokenMissing')onNeedToken?.();
       // 这份记录已经在别的入口写入过：服务端拒绝重复预览，这里按已写入处理。
-      else if(e instanceof Error&&e.message.includes('已经写入实际流水')){setStage('written');setNotice(e.message);setNoticeTone('warn');onReload?.();}
+      if(e instanceof Error&&e.message.includes('已经写入实际流水')){setStage('written');setNotice(e.message);setNoticeTone('warn');onReload?.();}
       else setWriteError(e instanceof Error?e.message:'预览失败');
     }finally{setWriteBusy(false);}
   }
@@ -172,8 +171,7 @@ export default function SalesWorkspace({sessionId,date,records,loadState,storeCo
       setAuditIds(committed);
       // 提交过的预览不能再次提交：只留下没写入的部分，重试时从这里继续；已写入的部分可以撤销。
       setPreviews(previews.filter(preview=>!done.includes(preview.previewId)));
-      if((e as Error).name==='WriteTokenMissing')onNeedToken?.();
-      else if(committed.length){
+      if(committed.length){
         setNotice(`已写入 ${committed.length} 条，其余没有写入：${e instanceof Error?e.message:'写入失败'}`);
         setNoticeTone('warn');
       } else setWriteError(e instanceof Error?e.message:'写入失败');
@@ -194,8 +192,7 @@ export default function SalesWorkspace({sessionId,date,records,loadState,storeCo
       setLastWrite(null);
       onWrote?.();
     }catch(e){
-      if((e as Error).name==='WriteTokenMissing')onNeedToken?.();
-      else setError(e instanceof Error?e.message:'撤销失败');
+      setError(e instanceof Error?e.message:'撤销失败');
     }finally{setWriteBusy(false);}
   }
   // 已保存的录入记录可以直接进入写入步骤，不用重新录入一遍；已写入的记录只能修改后重新保存。
@@ -269,7 +266,7 @@ export default function SalesWorkspace({sessionId,date,records,loadState,storeCo
           {previews.length>0&&<button className="quiet" disabled={writeBusy} onClick={()=>setPreviews([])}>返回修改</button>}
           <button className="quiet" disabled={writeBusy} onClick={closeDocument}>跳过</button>
         </div>
-        <p className="write-note">写入需要门店口令；写入后可以在上方撤销。大模型只能提议，不会自动写入。</p>
+        <p className="write-note">写入前会先给你看前后变化，确认后才保存；写入后可以在上方撤销。大模型只能提议，不会自动写入。</p>
       </div>:written?<div className="save-sales-row"><p>这份记录已经写入实际流水，没有重复写入。要修改，请改动字段后重新保存，再重新写入。</p><button className="quiet-button" onClick={closeDocument}>关闭</button></div>:<div className="save-sales-row"><p>{manualEntry?'手动填写的销售记录保存到当前店铺会话。保存后先看下面的写入内容，再决定是否写入实际流水。':'核对后的识别结果保存到当前店铺会话。全天汇总优先，同一单据不重复计入；保存只是录入记录，之后可以继续写入实际流水。'}</p><button className="primary-button" disabled={busy||issues.length>0||!fingerprint||document.items.some(i=>!i.name.trim())} onClick={()=>void save()}>{busy?<LoaderCircle size={16} className="spin"/>:<Check size={16}/>} {stage==='draft'&&importId?'保存修改':'确认并保存销售数据'}</button></div>}
     </section>}
     <section className="sales-history">

@@ -1,4 +1,4 @@
-import { randomUUID, timingSafeEqual } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { database } from './db.js';
 import { existingColumns } from './tables.js';
@@ -47,18 +47,6 @@ export const writeCommitSchema = z.object({ previewId: z.string().uuid(), sessio
 export const writeUndoSchema = z.object({ auditId: z.string().uuid(), sessionId: sessionSchema });
 
 const productNames: Record<string, string> = { blueberry: '蓝莓', cherry: '车厘子', tomato: '小番茄' };
-
-/** 写接口口令：生产环境必须配置；未配置时本地开发放行。 */
-export function assertWriteToken(provided?: string) {
-  const expected = process.env.STORE_WRITE_TOKEN;
-  if (!expected) {
-    if (process.env.NODE_ENV === 'production') throw new Error('写入未开放：请先配置 STORE_WRITE_TOKEN');
-    return;
-  }
-  const given = Buffer.from(provided ?? '');
-  const wanted = Buffer.from(expected);
-  if (given.length !== wanted.length || !timingSafeEqual(given, wanted)) throw new Error('门店口令不正确');
-}
 
 export async function previewWrite(input: z.infer<typeof writePreviewSchema>): Promise<WritePreview> {
   const sql = database();
@@ -132,8 +120,7 @@ export async function previewWrite(input: z.infer<typeof writePreviewSchema>): P
   return { previewId, kind: input.kind, summary: summarizeWrite(input.kind, input.payload as Record<string, unknown>), rows, warnings };
 }
 
-export async function commitWrite(input: { previewId: string; sessionId: string; token?: string }) {
-  assertWriteToken(input.token);
+export async function commitWrite(input: { previewId: string; sessionId: string }) {
   const sql = database();
   const preview = (await sql.query('SELECT * FROM write_previews WHERE id=$1', [input.previewId]))[0] as Record<string, unknown> | undefined;
   if (!preview) throw new Error('预览不存在或已过期');
@@ -237,8 +224,7 @@ export async function commitWrite(input: { previewId: string; sessionId: string;
   return { ok: true, auditIds, summary: summarizeWrite(kind, payload) };
 }
 
-export async function undoWrite(input: { auditId: string; sessionId: string; token?: string }) {
-  assertWriteToken(input.token);
+export async function undoWrite(input: { auditId: string; sessionId: string }) {
   const sql = database();
   const audit = (await sql.query('SELECT * FROM write_audit WHERE id=$1 AND session_id=$2', [input.auditId, input.sessionId]))[0] as Record<string, unknown> | undefined;
   if (!audit) throw new Error('审计记录不存在');
