@@ -51,6 +51,7 @@ const configFields: Record<string, Record<string, FieldType>> = {
   catalog_candidates: {
     name: 'text', category: 'text', spec: 'text', unit: 'text', reference_price: 'number', purchase_price: 'number',
     elasticity: 'number', shelf_life_days: 'integer', loss_risk: 'risk', min_order: 'integer', supplier: 'text', active: 'boolean',
+    purchase_unit: 'nullable_text', units_per_purchase_unit: 'nullable_number',
   },
   promotion_channels: {
     name: 'text', unit: 'text', unit_cost: 'number', reach_per_unit: 'integer', conversion_rate: 'number', min_budget: 'number', note: 'text',
@@ -76,7 +77,36 @@ export const configFieldLabels: Record<string, string> = {
   shelf_life_days: '货架期（天）', loss_risk: '损耗风险', min_order: '最小起订量', supplier: '供应商', active: '是否启用',
   unit_cost: '单位成本', reach_per_unit: '单位触达', conversion_rate: '转化率', min_budget: '最小预算',
   keywords: '关键词', question: '示例问题', answer: '政策回答', compensation_cap: '赔付上限', escalate: '需升级店主', policy_version: '政策版本',
+  purchase_unit: '采购单位', units_per_purchase_unit: '每采购单位含多少销售单位',
 };
+
+/** 同一个字段在不同表里含义不同时，按表覆盖显示名。选品候选里要分清销售单位、采购单位和包装规格。 */
+const configFieldLabelsByTable: Record<string, Record<string, string>> = {
+  catalog_candidates: {
+    spec: '包装规格', unit: '销售单位', reference_price: '参考售价（每销售单位）', purchase_price: '采购价（每销售单位）',
+    min_order: '最小起订量（按采购单位）', purchase_unit: '采购单位（不填则与销售单位相同）', units_per_purchase_unit: '每采购单位含多少销售单位',
+  },
+};
+
+export function configFieldLabel(table: string, field: string): string {
+  return configFieldLabelsByTable[table]?.[field] ?? configFieldLabels[field] ?? field;
+}
+
+/**
+ * 选品候选的单位约定：售价和采购价都按销售单位计；采购单位与销售单位不同时，必须给出每采购单位含多少销售单位，
+ * 没有依据就不换算。前后端共用这一条检查。
+ */
+export function validateCandidateUnits(values: { unit?: unknown; purchase_unit?: unknown; units_per_purchase_unit?: unknown }): string[] {
+  const unit = String(values.unit ?? '').trim();
+  const purchaseUnit = String(values.purchase_unit ?? '').trim();
+  const raw = values.units_per_purchase_unit;
+  const factor = raw === null || raw === undefined || raw === '' ? null : Number(raw);
+  if (!purchaseUnit || purchaseUnit === unit) {
+    return factor !== null && !(factor > 0) ? ['每采购单位含多少销售单位必须是大于 0 的数字'] : [];
+  }
+  if (factor === null || !(factor > 0)) return [`采购单位（${purchaseUnit}）与销售单位（${unit || '未填写'}）不同，必须填写每采购单位含多少销售单位，否则无法换算`];
+  return [];
+}
 
 export const riskOptions = [{ value: 'low', label: '低' }, { value: 'medium', label: '中' }, { value: 'high', label: '高' }] as const;
 
@@ -145,7 +175,7 @@ export function validateConfigInsert(table: string, id: string, values: Record<s
   if (!/^[a-z0-9][a-z0-9-]{0,39}$/.test(id)) return { values: {} as Record<string, unknown>, errors: ['ID 只能是小写字母、数字和短横线，最多 40 个字符'] };
   const { changes, errors } = validateConfigChanges(table, values);
   for (const field of insertRequired[table]) {
-    if (changes[field] === undefined || changes[field] === null) errors.push(`${configFieldLabels[field] ?? field} 是必填项`);
+    if (changes[field] === undefined || changes[field] === null) errors.push(`${configFieldLabel(table, field)} 是必填项`);
   }
   return { values: changes, errors };
 }

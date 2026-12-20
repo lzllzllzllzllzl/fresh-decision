@@ -1,7 +1,8 @@
 import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import { database } from './db.js';
-import { configFieldLabels, summarizeWrite, validateConfigChanges, validateConfigInsert } from '../lib/writeLogic.js';
+import { existingColumns } from './tables.js';
+import { configFieldLabel, summarizeWrite, validateCandidateUnits, validateConfigChanges, validateConfigInsert } from '../lib/writeLogic.js';
 import type { WriteDiffRow, WriteKind, WritePreview } from '../lib/writeTypes.js';
 
 const sessionSchema = z.string().uuid();
@@ -87,10 +88,17 @@ export async function previewWrite(input: z.infer<typeof writePreviewSchema>): P
     const payload = input.payload;
     const { values, errors } = validateConfigInsert(payload.table, payload.id, payload.values);
     if (errors.length) throw new Error(errors.join('；'));
+    // 表里还没有的列（例如尚未迁移的采购单位）不写入；选品候选再核对销售单位与采购单位是否对得上。
+    const present = await existingColumns(payload.table);
+    for (const field of Object.keys(values)) if (!present.has(field)) delete values[field];
+    if (payload.table === 'catalog_candidates') {
+      const unitErrors = validateCandidateUnits(values);
+      if (unitErrors.length) throw new Error(unitErrors.join('；'));
+    }
     const existing = await sql.query(`SELECT id FROM "${payload.table}" WHERE id=$1`, [payload.id]);
     if (existing.length) throw new Error('已有相同 ID 的记录，请换一个 ID，或改用编辑');
     for (const [field, after] of Object.entries(values)) {
-      rows.push({ key: field, label: configFieldLabels[field] ?? field, before: null, after });
+      rows.push({ key: field, label: configFieldLabel(payload.table, field), before: null, after });
     }
     warnings.push('新增后会立即进入对应节点的计算。');
   } else {
@@ -99,9 +107,14 @@ export async function previewWrite(input: z.infer<typeof writePreviewSchema>): P
     if (errors.length) throw new Error(errors.join('；'));
     const current = (await sql.query(`SELECT * FROM "${payload.table}" WHERE id=$1`, [payload.id]))[0] as Record<string, unknown> | undefined;
     if (!current) throw new Error('记录不存在');
+    for (const field of Object.keys(changes)) if (!(field in current)) delete changes[field];
+    if (payload.table === 'catalog_candidates') {
+      const unitErrors = validateCandidateUnits({ ...current, ...changes });
+      if (unitErrors.length) throw new Error(unitErrors.join('；'));
+    }
     for (const [field, after] of Object.entries(changes)) {
       if (String(current[field] ?? '') === String(after ?? '')) continue;
-      rows.push({ key: field, label: configFieldLabels[field] ?? field, before: current[field] ?? null, after });
+      rows.push({ key: field, label: configFieldLabel(payload.table, field), before: current[field] ?? null, after });
     }
     if (!rows.length) warnings.push('没有字段发生变化。');
   }
@@ -165,6 +178,12 @@ export async function commitWrite(input: { previewId: string; sessionId: string;
     const table = String(payload.table);
     const id = String(payload.id);
     const values = validateConfigInsert(table, id, payload.values as Record<string, unknown>).values;
+    const insertable = await existingColumns(table);
+    for (const field of Object.keys(values)) if (!insertable.has(field)) delete values[field];
+    if (table === 'catalog_candidates') {
+      const unitErrors = validateCandidateUnits(values);
+      if (unitErrors.length) throw new Error(unitErrors.join('；'));
+    }
     const entries = Object.entries(values);
     const auditId = randomUUID();
     auditIds.push(auditId);
@@ -183,6 +202,14 @@ export async function commitWrite(input: { previewId: string; sessionId: string;
     const table = String(payload.table);
     const id = String(payload.id);
     const changes = validateConfigChanges(table, payload.changes as Record<string, unknown>).changes;
+    const updatable = await existingColumns(table);
+    for (const field of Object.keys(changes)) if (!updatable.has(field)) delete changes[field];
+    if (table === 'catalog_candidates') {
+      const current = (await sql.query(`SELECT * FROM "${table}" WHERE id=$1`, [id]))[0] as Record<string, unknown> | undefined;
+      if (!current) throw new Error('记录不存在');
+      const unitErrors = validateCandidateUnits({ ...current, ...changes });
+      if (unitErrors.length) throw new Error(unitErrors.join('；'));
+    }
     const entries = Object.entries(changes);
     const auditId = randomUUID();
     auditIds.push(auditId);

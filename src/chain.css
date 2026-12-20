@@ -121,3 +121,8 @@
   .chain-card { padding: 13px; }
   .chain-peaks { grid-template-columns: 1fr; }
 }
+
+/* 选品卡：单位、起订量提示；低于起订量或缺换算依据时用提醒色。 */
+.chain-table small.is-alert { color: #a5563c; }
+.chain-warn-units { margin-top: -6px; }
+.chain-warn-units span { display: block; }

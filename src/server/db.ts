@@ -70,6 +70,9 @@ export async function readChainData(): Promise<ChainConfig> {
       referencePrice: Number(row.reference_price), purchasePrice: Number(row.purchase_price), elasticity: Number(row.elasticity),
       shelfLifeDays: Number(row.shelf_life_days), lossRisk: String(row.loss_risk) as LossRisk, minOrder: Number(row.min_order),
       supplier: String(row.supplier), active: Boolean(row.active),
+      // 采购单位两列由 scripts/migrate-units.ts 追加；表里还没有这两列时视为与销售单位相同。
+      purchaseUnit: row.purchase_unit == null ? null : String(row.purchase_unit),
+      unitsPerPurchaseUnit: row.units_per_purchase_unit == null ? null : Number(row.units_per_purchase_unit),
     })),
     promotionChannels: channels.map((row: Record<string, unknown>) => ({
       id: String(row.id), name: String(row.name), unit: String(row.unit), unitCost: Number(row.unit_cost),

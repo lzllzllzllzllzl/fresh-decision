@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowRight, Check, Database, LoaderCircle, MessageCircle, Pencil, PencilLine, Plus, RefreshCw, ScanLine, Search, Settings2 } from 'lucide-react';
 import {
-  configFieldLabels, configFieldType, insertRequiredFields, riskOptions, formatDiffValue, type FieldType,
+  configFieldLabel, validateCandidateUnits, configFieldType, insertRequiredFields, riskOptions, formatDiffValue, type FieldType,
 } from './lib/writeLogic';
 import type { WritePreview } from './lib/writeTypes';
 import { writeCommit, writePreview } from './lib/writeClient';
@@ -175,6 +175,11 @@ export default function DataWorkspace({ sessionId, onConfigChanged, onNeedToken,
   }
   async function runPreview() {
     if (!editor) return;
+    // 选品候选先在前端核对销售单位与采购单位，和服务端用同一条规则。
+    if (editor.table === 'catalog_candidates') {
+      const unitErrors = validateCandidateUnits(editor.mode === 'insert' ? editor.draft : { ...editor.original, ...editor.draft });
+      if (unitErrors.length) { setWriteError(unitErrors.join('；')); return; }
+    }
     setWriteBusy(true); setWriteError('');
     try {
       if (editor.mode === 'insert') {
@@ -304,7 +309,7 @@ export default function DataWorkspace({ sessionId, onConfigChanged, onNeedToken,
           {editorFields.map(field => {
             const type = configFieldType(editor.table, field);
             return <label key={field} className={type === 'longtext' ? 'wide' : undefined}>
-              {configFieldLabels[field] ?? field}{editor.mode === 'insert' && required.includes(field) && <em>必填</em>}
+              {configFieldLabel(editor.table, field)}{editor.mode === 'insert' && required.includes(field) && <em>必填</em>}
               <FieldInput type={type} value={String(editor.draft[field] ?? '')} onChange={value => patchDraft(field, value)} />
             </label>;
           })}

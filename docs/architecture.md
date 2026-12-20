@@ -162,3 +162,11 @@ GitHub Pages 镜像由 `.github/workflows/deploy-pages.yml` 在每次推送到 `
 - **回退**：没有 key、超时、两轮都失败时 `source='rules'`，杠杆取“平衡经营 · 8% · 基准需求”，文案来自 `plan.recommendation`；`trace.result.debug` 记录 `finishReason`、`reasoningChars`、`completionTokens` 和返回前 200 字，服务端同时打一行日志。
 - **聊天**：`choose_daily_plan` 工具调用同一个 `decideDailyPlan`，默认把杠杆应用回两张卡（`applyToDashboard=false` 只比较）；决策回退成规则建议时，这次工具调用记为未成功。
 - **迁移**：`scripts/migrate-decision.ts` 给 `action_records` 加 `ai_decision JSONB`，可重复执行；采用方案时写入，经营记录读回并在列表里标“AI 建议”。
+
+## 12. 选品的单位约定
+
+选品候选分三个概念：包装规格（`spec`，只用于展示）、销售单位（`unit`，试销量、售价和采购价都以它计）和采购单位（`purchase_unit`，不配置时与销售单位相同，不做换算）。采购单位与销售单位不同时，必须配置 `units_per_purchase_unit`（一个采购单位含多少销售单位）；没有依据时不自行推算，试销量按销售单位估算并标注“缺少换算依据，未校验起订量”。
+
+最小起订量（`min_order`）按采购单位配置，计算时折成销售单位。试销量先按预算均摊估算（3–12 个销售单位），低于起订量的抬到起订量；超过试销上限的不硬抬，如实标注“低于起订量”。抬到起订量后试销成本超出预算时，从评分最低的候选起减少，至少保留一个并提示超出金额。试销成本 = Σ 试销量 × 采购价，摘要和明细用同一个单位。获客卡的“日均销量”单位取自在售商品，单位不一致时不写具体单位。
+
+`scripts/migrate-units.ts` 追加 `purchase_unit` 和 `units_per_purchase_unit` 两列，可重复执行。表里还没有这两列时，读取、编辑和写入都会自动忽略它们（`existingColumns`），所以迁移可以先于代码上线，也可以之后补。

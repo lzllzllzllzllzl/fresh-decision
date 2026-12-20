@@ -12,16 +12,35 @@ export interface CatalogCandidate {
   id: string;
   name: string;
   category: string;
+  /** 包装规格，例如“4 个 / 袋”，只用于展示。 */
   spec: string;
+  /** 销售单位：试销量、售价和采购价都以它计。 */
   unit: string;
+  /** 采购单位；不配置时与销售单位相同，不做换算。 */
+  purchaseUnit?: string | null;
+  /** 换算依据：一个采购单位含多少销售单位。采购单位与销售单位不同时必须有，没有就不自行推算。 */
+  unitsPerPurchaseUnit?: number | null;
   referencePrice: number;
   purchasePrice: number;
   elasticity: number;
   shelfLifeDays: number;
   lossRisk: LossRisk;
+  /** 最小起订量，按采购单位计。 */
   minOrder: number;
   supplier: string;
   active: boolean;
+}
+
+export type CandidateUnits = { salesUnit: string; purchaseUnit: string; unitsPerPurchaseUnit: number; conversionKnown: boolean };
+
+/** 销售单位、采购单位和包装规格分开看：没有采购单位就不换算；配置了却没有换算依据时明确标为未知。 */
+export function candidateUnits(candidate: Pick<CatalogCandidate, 'unit' | 'purchaseUnit' | 'unitsPerPurchaseUnit'>): CandidateUnits {
+  const salesUnit = candidate.unit?.trim() || '件';
+  const purchaseUnit = candidate.purchaseUnit?.trim();
+  if (!purchaseUnit || purchaseUnit === salesUnit) return { salesUnit, purchaseUnit: salesUnit, unitsPerPurchaseUnit: 1, conversionKnown: true };
+  const factor = typeof candidate.unitsPerPurchaseUnit === 'number' && Number.isFinite(candidate.unitsPerPurchaseUnit) && candidate.unitsPerPurchaseUnit > 0
+    ? candidate.unitsPerPurchaseUnit : null;
+  return { salesUnit, purchaseUnit, unitsPerPurchaseUnit: factor ?? 0, conversionKnown: factor !== null };
 }
 
 export interface PromotionChannel {
@@ -77,6 +96,18 @@ export interface SelectionRow {
   score: number;
   reason: string;
   trial: boolean;
+  /** 销售单位，试销量以它计。 */
+  unit: string;
+  purchaseUnit: string;
+  unitsPerPurchaseUnit: number;
+  /** 采购单位与销售单位不同且没有换算依据时为 false，此时不校验起订量。 */
+  conversionKnown: boolean;
+  /** 最小起订量（按采购单位）。 */
+  minOrder: number;
+  /** 最小起订量折成销售单位；没有换算依据时为 0。 */
+  minOrderUnits: number;
+  trialCost: number;
+  meetsMinOrder: boolean;
 }
 
 export interface SelectionPlan {
@@ -125,6 +156,8 @@ export interface AcquisitionAction {
 
 export interface AcquisitionPlan {
   peakDays: { day: string; index: number; average: number }[];
+  /** 销量合计的单位：在售商品单位一致时用该单位，否则用“件”。 */
+  quantityUnit: string;
   peakHours: string[];
   segments: CustomerSegment[];
   actions: AcquisitionAction[];
@@ -220,6 +253,9 @@ function categoryTrend(snapshot: Snapshot, category: string): number | null {
 const shelfFactor = (days: number) => days >= 10 ? 1 : days >= 5 ? 0.9 : 0.75;
 const lossFactor = (risk: LossRisk) => risk === 'low' ? 1 : risk === 'medium' ? 0.9 : 0.7;
 const lossLabel: Record<LossRisk, string> = { low: '低', medium: '中', high: '高' };
+/** 试销量的上下限（按销售单位计）。 */
+const MIN_TRIAL = 3;
+const MAX_TRIAL = 12;
 
 export function recommendAssortment(snapshot: Snapshot, config: ChainConfig = staticChainConfig(), options: { budget?: number; category?: string; limit?: number } = {}): SelectionPlan {
   const budget = Math.max(0, Math.min(100000, options.budget ?? 300));
@@ -260,24 +296,54 @@ export function recommendAssortment(snapshot: Snapshot, config: ChainConfig = st
   const rows = picked;
 
   const perRow = rows.length ? budget / rows.length : 0;
+  const priceOf = (row: SelectionRow) => config.catalogCandidates.find(item => item.id === row.id)?.purchasePrice ?? 0;
   for (const row of rows) {
     const candidate = config.catalogCandidates.find(item => item.id === row.id)!;
-    row.suggestedTrial = Math.max(3, Math.min(12, Math.floor(perRow / Math.max(1, candidate.purchasePrice))));
+    const units = candidateUnits(candidate);
+    row.unit = units.salesUnit;
+    row.purchaseUnit = units.purchaseUnit;
+    row.unitsPerPurchaseUnit = units.unitsPerPurchaseUnit;
+    row.conversionKnown = units.conversionKnown;
+    row.minOrder = candidate.minOrder;
+    row.suggestedTrial = Math.max(MIN_TRIAL, Math.min(MAX_TRIAL, Math.floor(perRow / Math.max(1, candidate.purchasePrice))));
     row.estimatedDailyMargin = money(row.margin * (row.categoryTrend && row.categoryTrend > 1 ? 8 : 5));
     row.reason = row.categoryTrend === null
       ? `${row.category}暂无同品类销售数据，建议小批量试销；货架期 ${row.shelfLifeDays} 天，损耗风险${lossLabel[row.lossRisk]}。`
       : `${row.category}近 7 天销量是前 7 天的 ${row.categoryTrend} 倍；毛利 ${Math.round(row.marginRatio * 100)}%，货架期 ${row.shelfLifeDays} 天。`;
   }
 
-  const totalTrialCost = money(rows.reduce((sum, row) => {
-    const candidate = config.catalogCandidates.find(item => item.id === row.id);
-    return sum + row.suggestedTrial * (candidate?.purchasePrice ?? 0);
-  }, 0));
+  // 最小起订量按采购单位配置，折成销售单位；没有换算依据时不校验起订量，并在提示里说明。
+  for (const row of rows) {
+    row.minOrderUnits = row.conversionKnown ? Math.ceil(Math.max(1, row.minOrder) * row.unitsPerPurchaseUnit) : 0;
+    // 低于起订量的抬到起订量；超过试销上限的不硬抬，如实标注。
+    if (row.minOrderUnits > row.suggestedTrial && row.minOrderUnits <= MAX_TRIAL) row.suggestedTrial = row.minOrderUnits;
+    row.meetsMinOrder = row.minOrderUnits <= row.suggestedTrial;
+    row.trialCost = money(row.suggestedTrial * priceOf(row));
+  }
+
+  // 抬到起订量后可能超出预算：从评分最低的候选起减少，至少保留一个。
+  const kept = [...rows];
+  const dropped: SelectionRow[] = [];
+  const costOf = (list: SelectionRow[]) => money(list.reduce((sum, row) => sum + row.trialCost, 0));
+  while (kept.length > 1 && costOf(kept) > budget + 0.001) dropped.unshift(kept.pop()!);
+  const totalTrialCost = costOf(kept);
+  const overBudget = totalTrialCost > budget + 0.001;
+
+  const names = (list: SelectionRow[]) => list.map(row => row.name).join('、');
   const warnings = ['候选品类没有本店销售历史，试销量和日毛利都是估算。', '同品类趋势来自现有 3 个在售品类，不能直接当作新品类的销量。'];
-  const top = rows.slice(0, 3).map(row => `${row.name} ${row.suggestedTrial} 盒`).join('、');
+  const unknown = kept.filter(row => !row.conversionKnown);
+  if (unknown.length) warnings.push(`${names(unknown)}配置了采购单位但没有换算依据，试销量按销售单位估算，未校验起订量。`);
+  const short = kept.filter(row => row.conversionKnown && !row.meetsMinOrder);
+  if (short.length) warnings.push(`${names(short)}的试销量低于最小起订量（${short.map(row => `${row.name}至少 ${row.minOrderUnits} ${row.unit}`).join('，')}），需要合并起订或提高预算。`);
+  if (dropped.length) warnings.push(`预算 ¥${budget} 覆盖不了全部候选的最小起订量，已去掉 ${names(dropped)}。`);
+  if (overBudget) warnings.push(`试销成本 ¥${totalTrialCost} 超出预算 ¥${budget}，需要提高预算后再试销。`);
+
+  const top = kept.slice(0, 3).map(row => `${row.name} ${row.suggestedTrial} ${row.unit}`).join('、');
   return {
-    budget, rows, totalTrialCost, warnings,
-    recommendation: rows.length ? `先试销 ${top}；两周后按动销和损耗决定是否转常规品类。` : '当前没有可试销的候选品类。',
+    budget, rows: kept, totalTrialCost, warnings,
+    recommendation: !kept.length ? '当前没有可试销的候选品类。'
+      : overBudget ? `预算 ¥${budget} 不够覆盖最小起订量（需要 ¥${totalTrialCost}），建议提高预算后再试销。`
+        : `先试销 ${top}；两周后按动销和损耗决定是否转常规品类。`,
   };
 }
 
@@ -375,8 +441,11 @@ export function suggestAcquisition(snapshot: Snapshot, config: ChainConfig = sta
   });
   const warnings = ['没有客户级数据，客群规模、触达和转化都是估算。', '客流高峰来自 42 天销售日期模式，未含天气、节假日和周边活动。'];
   const peakText = peakDays.map(item => item.day).join('、') || '样本不足';
+  // 销量合计只在在售商品单位一致时才有意义；单位不同就不写具体单位。
+  const units = new Set(snapshot.products.map(product => product.unit).filter(Boolean));
+  const quantityUnit = units.size === 1 ? [...units][0] : '件';
   return {
-    peakDays, peakHours, segments, actions, warnings,
+    peakDays, quantityUnit, peakHours, segments, actions, warnings,
     recommendation: `${peakText} 晚 17–19 点做试吃；临期蓝莓走团购；30 天未复购会员先发召回。`,
   };
 }

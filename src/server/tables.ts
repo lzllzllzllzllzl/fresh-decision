@@ -46,10 +46,10 @@ export const TABLE_SPECS: TableSpec[] = [
     orderBy: 'created_at DESC',
   },
   {
-    name: 'catalog_candidates', label: '选品候选', description: '下一批可试销的品类',
-    columns: [{ name: 'id' }, { name: 'name' }, { name: 'category' }, { name: 'spec' }, { name: 'unit' }, { name: 'reference_price' }, { name: 'purchase_price' }, { name: 'elasticity' }, { name: 'shelf_life_days' }, { name: 'loss_risk' }, { name: 'min_order' }, { name: 'supplier' }, { name: 'active' }],
+    name: 'catalog_candidates', label: '选品候选', description: '下一批可试销的品类；单位、起订量按配置读取',
+    columns: [{ name: 'id' }, { name: 'name' }, { name: 'category' }, { name: 'spec' }, { name: 'unit' }, { name: 'purchase_unit' }, { name: 'units_per_purchase_unit' }, { name: 'reference_price' }, { name: 'purchase_price' }, { name: 'elasticity' }, { name: 'shelf_life_days' }, { name: 'loss_risk' }, { name: 'min_order' }, { name: 'supplier' }, { name: 'active' }],
     orderBy: 'category, id',
-    editable: ['name', 'category', 'spec', 'unit', 'reference_price', 'purchase_price', 'elasticity', 'shelf_life_days', 'loss_risk', 'min_order', 'supplier', 'active'],
+    editable: ['name', 'category', 'spec', 'unit', 'purchase_unit', 'units_per_purchase_unit', 'reference_price', 'purchase_price', 'elasticity', 'shelf_life_days', 'loss_risk', 'min_order', 'supplier', 'active'],
     insertable: true,
   },
   {
@@ -116,16 +116,31 @@ export async function listTables() {
     description: spec.description,
     rows: counts.find(count => count.table_name === spec.name)?.n ?? 0,
     columns: (byTable.get(spec.name) ?? []).filter(column => spec.columns.some(allowed => allowed.name === column.name)),
-    editable: spec.editable ?? [],
+    // 只把表里实际存在的列列为可编辑：后加的列要等迁移跑过才会出现。
+    editable: (spec.editable ?? []).filter(field => (byTable.get(spec.name) ?? []).some(column => column.name === field)),
     insertable: spec.insertable ?? false,
   }));
+}
+
+/** 表里实际存在的列，缓存 60 秒。白名单里的列要等迁移跑过才会出现，读取和编辑都只认已有的列。 */
+const columnCache = new Map<string, { at: number; columns: Promise<Set<string>> }>();
+export async function existingColumns(table: string): Promise<Set<string>> {
+  const cached = columnCache.get(table);
+  if (cached && Date.now() - cached.at < 60000) return cached.columns;
+  const columns = database()
+    .query(`SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = $1`, [table])
+    .then(rows => new Set((rows as { column_name: string }[]).map(row => row.column_name)), error => { columnCache.delete(table); throw error; });
+  columnCache.set(table, { at: Date.now(), columns });
+  return columns;
 }
 
 export async function readTable(name: string, limit: number, offset: number) {
   const spec = TABLE_SPECS.find(item => item.name === name);
   if (!spec) throw new Error('表不在允许列表中');
   const sql = database();
-  const selectList = spec.columns.map(column => column.mask === 'session'
+  const present = await existingColumns(spec.name);
+  const columns = spec.columns.filter(column => present.has(column.name));
+  const selectList = columns.map(column => column.mask === 'session'
     ? `LEFT("${column.name}", 8) || '…' AS "${column.name}"`
     : `"${column.name}"`).join(', ');
   const rows = (await sql.query(`SELECT ${selectList} FROM "${spec.name}" ORDER BY ${spec.orderBy} LIMIT $1 OFFSET $2`, [limit, offset])) as Record<string, unknown>[];
@@ -134,9 +149,9 @@ export async function readTable(name: string, limit: number, offset: number) {
     table: spec.name,
     label: spec.label,
     description: spec.description,
-    columns: spec.columns.map(column => column.name),
+    columns: columns.map(column => column.name),
     rows: rows.map(row => ({ ...row })),
-    editable: spec.editable ?? [],
+    editable: (spec.editable ?? []).filter(field => present.has(field)),
     insertable: spec.insertable ?? false,
     total: totalRows[0]?.n ?? 0,
     limit,
