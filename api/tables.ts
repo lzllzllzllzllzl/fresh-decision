@@ -17,7 +17,8 @@ export default async function handler(req: ApiRequest, res: ServerResponse) {
       const tables = await listTables();
       return respond(res,200,{ tables, source:'neon', asOf:new Date().toISOString() });
     }
-    const data = await readTable(table, limit, offset, sessionId);
+    const mineOnly = url.searchParams.get('mine') === '1';
+    const data = await readTable(table, limit, offset, sessionId, mineOnly);
     respond(res,200,{ ...data, source:'neon', asOf:new Date().toISOString() });
   } catch (error) {
     const notAllowed = error instanceof Error && error.message === '表不在允许列表中';

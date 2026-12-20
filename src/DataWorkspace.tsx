@@ -28,6 +28,8 @@ type TableRows = {
   mine?: boolean[];
   /** 会话表里一共有多少个会话的记录。 */
   sessions?: number;
+  /** 当前只列了本会话的行。 */
+  mineOnly?: boolean;
   total: number;
   limit: number;
   offset: number;
@@ -118,6 +120,8 @@ export default function DataWorkspace({ sessionId, onConfigChanged, onNeedToken,
   const [search, setSearch] = useState('');
   // 业务视图：中文列名 + 金额/日期/百分比格式；技术视图：原始字段名、类型和原始值。
   const [view, setView] = useState<'business' | 'technical'>('business');
+  // 会话表可以只看本会话；默认仍列出本店全部会话，方便对照。
+  const [mineOnly, setMineOnly] = useState(false);
   const [lastSync, setLastSync] = useState('');
   const [version, setVersion] = useState(0);
   const [editor, setEditor] = useState<Editor | null>(null);
@@ -141,7 +145,7 @@ export default function DataWorkspace({ sessionId, onConfigChanged, onNeedToken,
       try {
         const [listResponse, rowsResponse] = await Promise.all([
           fetch(`${API_BASE}/api/tables`, { signal: controller.signal }),
-          fetch(`${API_BASE}/api/tables?table=${selected}&limit=${limit}&offset=${offset}&sessionId=${sessionId}`, { signal: controller.signal }),
+          fetch(`${API_BASE}/api/tables?table=${selected}&limit=${limit}&offset=${offset}&sessionId=${sessionId}${mineOnly ? '&mine=1' : ''}`, { signal: controller.signal }),
         ]);
         if (!listResponse.ok || !rowsResponse.ok) throw new Error('数据库未连接');
         const list = await listResponse.json() as TableList;
@@ -160,7 +164,7 @@ export default function DataWorkspace({ sessionId, onConfigChanged, onNeedToken,
     void run();
     if (autoRefresh) timer = setInterval(() => void run(), 10000);
     return () => { controller.abort(); if (timer) clearInterval(timer); };
-  }, [selected, limit, offset, autoRefresh, version]);
+  }, [selected, limit, offset, autoRefresh, version, mineOnly]);
 
   const selectedMeta = tables.find(table => table.name === selected);
   const editable = data?.editable ?? selectedMeta?.editable ?? [];
@@ -271,7 +275,7 @@ export default function DataWorkspace({ sessionId, onConfigChanged, onNeedToken,
     <div className="data-meta">
       <span className={`data-dot ${error ? 'offline' : ''}`} />
       {error ? '数据库未连接' : `Neon PostgreSQL · 最后同步 ${lastSync || '—'}`}
-      <span>{selectedMeta?.rows ?? 0} 行 · {selectedMeta?.columns.length ?? 0} 列{editable.length ? ` · ${editable.length} 列可编辑` : ''} · {tableScopeLabel(data?.scope ?? selectedMeta?.scope, data?.sessions)}</span>
+      <span>{selectedMeta?.rows ?? 0} 行 · {selectedMeta?.columns.length ?? 0} 列{editable.length ? ` · ${editable.length} 列可编辑` : ''} · {data?.mineOnly ? '只看本会话' : tableScopeLabel(data?.scope ?? selectedMeta?.scope, data?.sessions)}</span>
     </div>
     {data && <div className="data-table-meta">
       <span><b>用途</b>{data.description}</span>
@@ -296,6 +300,7 @@ export default function DataWorkspace({ sessionId, onConfigChanged, onNeedToken,
         <label className="data-search"><Search size={13} /><input aria-label="搜索当前表" placeholder="搜索当前表…" value={search} onChange={event => setSearch(event.target.value)} /></label>
         {insertable && <button className="data-new-btn" onClick={() => openEditor(selected, null)}><Plus size={13} />新增一行</button>}
         {editable.length === 0 && !error && <span className="data-readonly-hint">这张表只读</span>}
+        {(selectedMeta?.scope === 'session' || data?.scope === 'session') && <button className={mineOnly ? 'on' : ''} onClick={() => { setMineOnly(value => !value); setOffset(0); }}>{mineOnly ? '只看本会话：开' : '只看本会话：关'}</button>}
         <button className={autoRefresh ? 'on' : ''} onClick={() => setAutoRefresh(value => !value)}>{autoRefresh ? '实时：开' : '实时：关'}</button>
         <button onClick={() => { setRefreshing(true); setVersion(value => value + 1); }} disabled={refreshing}><RefreshCw size={13} className={refreshing ? 'spin' : ''} />刷新</button>
       </div>

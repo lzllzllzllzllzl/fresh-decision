@@ -60,6 +60,8 @@ export default function SalesWorkspace({sessionId,date,records,loadState,storeCo
   const [writeError,setWriteError]=useState('');
   const [writeBusy,setWriteBusy]=useState(false);
   const [auditIds,setAuditIds]=useState<string[]>([]);
+  // 最近一次写入：记录列表里也能撤销，不依赖成功提示条。
+  const [lastWrite,setLastWrite]=useState<{importId:string;auditIds:string[]}|null>(null);
   const [importId,setImportId]=useState<string|null>(null);
   const input=useRef<HTMLInputElement>(null);
   const total=summarizeImports(records,date);
@@ -158,6 +160,7 @@ export default function SalesWorkspace({sessionId,date,records,loadState,storeCo
         done.push(preview.previewId);
       }
       setAuditIds(committed);
+      setLastWrite({importId: importId ?? '', auditIds: committed});
       setNotice(`已写入实际销售流水。${effect}`);
       setNoticeTone('ok');
       setDocument(null);setImage('');setText('');
@@ -174,10 +177,10 @@ export default function SalesWorkspace({sessionId,date,records,loadState,storeCo
       } else setWriteError(e instanceof Error?e.message:'写入失败');
     }finally{setWriteBusy(false);}
   }
-  async function undoWrites(){
+  async function undoWrites(ids: string[] = auditIds){
     setWriteBusy(true);setError('');
     // 后写的先撤；每撤销一条就从列表里去掉，中途失败时重试只处理剩下的。
-    const remaining=[...auditIds];
+    const remaining=[...ids];
     try{
       while(remaining.length){
         await writeUndo(remaining[remaining.length-1],sessionId);
@@ -186,6 +189,7 @@ export default function SalesWorkspace({sessionId,date,records,loadState,storeCo
       }
       setNotice('已撤销刚才写入的销售流水，恢复到写入前的数据。对应的录入记录回到“已撤销或需修正”，需要时可以重新写入。');
       setNoticeTone('ok');
+      setLastWrite(null);
       onWrote?.();
     }catch(e){
       if((e as Error).name==='WriteTokenMissing')onNeedToken?.();
@@ -275,7 +279,7 @@ export default function SalesWorkspace({sessionId,date,records,loadState,storeCo
       {view.kind==='empty'?<p className="sales-empty">{view.elsewhere?`当前会话还没有销售录入。本店其他会话已经保存过 ${view.elsewhere} 条录入（可在“数据底表 → 销售录入”查看）；上传一张售货单，这里就会出现这个会话的第一条记录。`:view.elsewhere===0?'还没有任何销售录入。上传第一张售货单，开始积累实际销售数据。':'这个会话还没有录入记录。上传第一张售货单，开始积累实际销售数据。'}</p>:view.kind==='list'&&records.map(r=>{
         const status=importStatusOf(r);
         return <details className="sales-record" key={r.id}><summary><span className="sales-record-icon">{r.source==='image'?<FileImage size={20}/>:<FileText size={20}/>}</span><span><strong>{r.document.scope==='day-summary'?'全天销售汇总':r.document.receiptNumber?`售货单 ${r.document.receiptNumber}`:'售货单'}<small>{r.document.saleDate} · {r.filename}</small></strong></span><b>¥{money(r.document.totalAmount??0)}</b><span className={`sales-status is-${status}`}>{importStatusLabels[status]}</span><ArrowRight size={15}/></summary><div><p>{r.document.items.length?`${r.document.items.length} 项商品明细`:'仅销售总额，无单品销量'}</p>{r.document.items.map((i,index)=><p key={index}>{i.name} · {i.quantity??'未知'} {i.unit??''} · ¥{i.amount===null?'待核对':money(i.amount)}</p>)}
-          {status==='written'?<><p className="sales-record-note">已写入实际流水，不会重复写入。要修改，请改动记录后重新保存，再重新写入。</p><button className="sales-record-edit" onClick={()=>writeFromRecord(r)}><PencilLine size={13}/>修改记录</button></>
+          {status==='written'?<><p className="sales-record-note">已写入实际流水，不会重复写入。要修改，请改动记录后重新保存，再重新写入。</p><button className="sales-record-edit" onClick={()=>writeFromRecord(r)}><PencilLine size={13}/>修改记录</button>{lastWrite?.importId===r.id&&lastWrite.auditIds.length>0&&<button className="sales-record-write" disabled={writeBusy} onClick={()=>void undoWrites(lastWrite.auditIds)}><Undo2 size={13}/>撤销这次写入</button>}</>
           :<><button className="sales-record-write" onClick={()=>writeFromRecord(r)}><Database size={13}/>{status==='stale'?'重新写入实际流水':'写入实际流水'}</button>{status==='stale'&&<p className="sales-record-note">上次的写入已撤销或已失效，重新写入后才会生效。</p>}</>}
         </div></details>;
       })}

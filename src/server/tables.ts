@@ -144,10 +144,10 @@ export async function existingColumns(table: string): Promise<Set<string>> {
 }
 
 /**
- * 读一张表。会话表列出的是本店全部会话的行，不按会话过滤（底表页用来看全貌）；
- * 带上当前会话 ID 时标出哪些行属于它，并返回会话数，页面上说明范围。
+ * 读一张表。会话表默认列出的是本店全部会话的行（底表页用来看全貌）；
+ * 带上当前会话 ID 时标出哪些行属于它，并返回会话数；`mineOnly` 时只列当前会话的行。
  */
-export async function readTable(name: string, limit: number, offset: number, sessionId?: string) {
+export async function readTable(name: string, limit: number, offset: number, sessionId?: string, mineOnly = false) {
   const spec = TABLE_SPECS.find(item => item.name === name);
   if (!spec) throw new Error('表不在允许列表中');
   const sql = database();
@@ -157,8 +157,11 @@ export async function readTable(name: string, limit: number, offset: number, ses
     // 会话 ID 只显示前 8 位；有的表把它存成 uuid，先转成文字再截。
     ? `LEFT("${column.name}"::text, 8) || '…' AS "${column.name}"`
     : `"${column.name}"`).join(', ');
-  const rows = (await sql.query(`SELECT ${selectList} FROM "${spec.name}" ORDER BY ${spec.orderBy} LIMIT $1 OFFSET $2`, [limit, offset])) as Record<string, unknown>[];
-  const totalRows = (await sql.query(`SELECT COUNT(*)::int AS n FROM "${spec.name}"`)) as { n: number }[];
+  // 只看本会话：只对会话表生效，且必须带上会话 ID；不改变其他表的范围。
+  const filterMine = mineOnly && sessionId && spec.scope === 'session';
+  const where = filterMine ? ' WHERE session_id = $3' : '';
+  const rows = (await sql.query(`SELECT ${selectList} FROM "${spec.name}"${where} ORDER BY ${spec.orderBy} LIMIT $1 OFFSET $2`, filterMine ? [limit, offset, sessionId] : [limit, offset])) as Record<string, unknown>[];
+  const totalRows = (await sql.query(`SELECT COUNT(*)::int AS n FROM "${spec.name}"${filterMine ? ' WHERE session_id = $1' : ''}`, filterMine ? [sessionId] : [])) as { n: number }[];
   const sessioned = spec.scope === 'session';
   const sessionRows = sessioned ? (await sql.query(`SELECT COUNT(DISTINCT session_id)::int AS n FROM "${spec.name}"`))[0] : undefined;
   const ownRows = sessioned && sessionId ? await sql.query(`SELECT id FROM "${spec.name}" WHERE session_id=$1`, [sessionId]) : [];
@@ -180,6 +183,7 @@ export async function readTable(name: string, limit: number, offset: number, ses
     // 与 rows 一一对应：这一行是否属于当前会话。只对会话表返回。
     mine: sessioned ? rows.map(row => own.has(String(row.id))) : undefined,
     sessions: sessioned ? Number(sessionRows?.n ?? 0) : undefined,
+    mineOnly: Boolean(filterMine),
     editable: (spec.editable ?? []).filter(field => present.has(field)),
     insertable: spec.insertable ?? false,
     total: totalRows[0]?.n ?? 0,

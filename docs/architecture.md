@@ -162,6 +162,8 @@ GitHub Pages 镜像由 `.github/workflows/deploy-pages.yml` 在每次推送到 `
 
 「数据底表」页通过 `GET /api/tables` 读取白名单表，只允许 `SELECT`。返回里同时带 `editable` 字段列表和 `insertable` 标记，前端据此显示“编辑”“新增一行”“停用/启用”。表清单、字段和排序在 `src/server/tables.ts` 的 `TABLE_SPECS` 里写死，接口不接受任意表名或字段；不在白名单的表返回 400。带 `session_id` 的表只显示前 8 位；`sales_imports` 只暴露文件名、来源、日期、范围和金额，不返回 `document` 和 `fingerprint`。前端每 10 秒轮询一次，也可手动刷新；数据库不可用时显示“数据库未连接”，不伪造数据。
 
+会话表可以只看本会话：`/api/tables?table=…&sessionId=…&mine=1` 只列当前会话的行（`mineOnly`），默认仍列出本店全部会话；页面上的“只看本会话”开关只对会话表出现。
+
 每张表都标了范围（`scope`）：库存、种子流水、实际流水、当日总额和四张配置表是 `store`（全店共用）；经营记录、销售录入、投放记录、写入审计是 `session`（按浏览器会话保存）。底表页对会话表**不做会话过滤**，列出的是本店全部会话的行，并在上方写明“本店全部会话（N 个会话）”；请求带上当前 `sessionId` 时，接口返回逐行的 `mine`，页面给属于当前会话的行加“本会话”标签。`sessionId` 只用于标记，不是权限，也不改变列出的范围。
 
 页面上的记录范围用同一套说法：经营记录页写“本会话记录”，销售录入页写“本会话的销售录入记录”，并说明写入后的实际流水和当日总额全店共用；经营记录页顶部那条是示例，标注“示例 · 演示数据”，不计入条数。这两个列表接口读取失败时不再显示成“还没有记录”：没有旧数据时显示“暂时读不到”和“重新读取”，手里有上次的记录时继续显示并标注是旧的（`src/lib/recordScope.ts` 的 `recordsView`）。
@@ -173,6 +175,7 @@ GitHub Pages 镜像由 `.github/workflows/deploy-pages.yml` 在每次推送到 `
 - `POST /api/writes/preview`：`{kind, payload, sessionId}`。服务端用 zod 校验，计算 before/after diff 和提示，存入 `write_previews`，返回 `{previewId, kind, summary, rows, warnings}`。不需要口令。payload 带 `importId` 的销售流水和当日总额，如果这份录入已经全部写入、之后也没有改过，返回 409，不生成重复写入的预览。
 - `POST /api/writes/commit`：`{previewId, sessionId}` + 请求头 `X-Store-Token`。校验口令（`timingSafeEqual`）、预览属于当前会话、未提交过、未过期；在一个事务里写业务表、`write_audit` 并标记预览已提交。口令错误返回 403，其余冲突返回 409。
 - `POST /api/writes/undo`：`{auditId, sessionId}` + 口令。支持销售流水和当日总额：写入前是种子或空就删掉实际行，否则恢复到写入前的实际值；撤销本身也记一条 `source='undo'` 的审计。页面按后写先撤的顺序逐条撤销，中途失败时重试只处理剩下的。撤销只恢复数字，不恢复上一份录入的关联。
+- 撤销入口不只在成功提示条里：销售录入页的记录列表对“最近一次写入”的记录显示“撤销这次写入”，离开提示条也能撤；撤销后记录回到“已撤销或需修正”。
 
 本轮支持的 `kind`：
 
