@@ -54,3 +54,7 @@
   .ai-brief-actions { width: 100%; justify-content: space-between; }
   .ai-evidence-table { font-size: 9.5px; }
 }
+
+/* 全局缓冲与品类例外同屏 */
+.buffer-note { font-size: 9.5px; color: #6f7a65; line-height: 1.7; margin: 0 0 6px; }
+.footnote.is-warn { color: #a5563c; }

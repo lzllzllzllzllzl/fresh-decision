@@ -40,7 +40,7 @@ const stageMeta = [
   { id: 'inventory', label: '库存', detail: '次日补货', icon: Package },
 ] as const;
 
-export default function ChainWorkspace({ snapshot, plan, scenario, refreshKey = 0, chatBusy, onAsk, onGoToday, onEditConfig }: {
+export default function ChainWorkspace({ snapshot, plan, scenario, refreshKey = 0, chatBusy, blocked = false, onAsk, onGoToday, onEditConfig }: {
   snapshot: Snapshot;
   plan: DailyPlan;
   scenario: Scenario;
@@ -49,6 +49,8 @@ export default function ChainWorkspace({ snapshot, plan, scenario, refreshKey = 
   onAsk: (question: string) => void;
   onGoToday: () => void;
   onEditConfig?: () => void;
+  /** 库存工具失败：交易与库存节点暂停，其余节点不受影响。 */
+  blocked?: boolean;
 }) {
   const [data, setData] = useState<ChainData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -91,8 +93,8 @@ export default function ChainWorkspace({ snapshot, plan, scenario, refreshKey = 
     promotion: promotionKpi,
     acquisition: view.acquisition.peakDays.map(day => day.day).join('、') || '样本不足',
     service: `${view.service.policies.length} 类政策`,
-    transaction: `¥${money(plan.estimatedTodayRevenue)}`,
-    inventory: `${plan.restock.reduce((sum, row) => sum + row.suggestedQuantity, 0)} 盒`,
+    transaction: blocked ? '—' : `¥${money(plan.estimatedTodayRevenue)}`,
+    inventory: blocked ? '—' : `${plan.restock.reduce((sum, row) => sum + row.suggestedQuantity, 0)} 盒`,
   };
 
   return <div className="chain-workspace">
@@ -119,7 +121,7 @@ export default function ChainWorkspace({ snapshot, plan, scenario, refreshKey = 
           </button>;
         })}
       </div>
-      <div className="chain-map-foot"><Workflow size={14} /><span>六个节点共用同一份 Neon 快照与工具证据；下面四张卡都可以直接问助手。</span>{loading && <span className="chain-loading"><RefreshCw size={12} className="spin" />更新中</span>}</div>
+      <div className="chain-map-foot"><Workflow size={14} /><span>六个节点共用同一份 Neon 快照与工具证据；下面四张卡都可以直接问助手。</span>{blocked && <span className="chain-loading is-blocked">库存工具失败：交易与库存节点暂停，选品/投放/获客/客服不受影响</span>}{loading && <span className="chain-loading"><RefreshCw size={12} className="spin" />更新中</span>}</div>
     </section>
 
     <ChainActionPlan plan={actionPlan} onAsk={text => { void onAsk(text); }} />

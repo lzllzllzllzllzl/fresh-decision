@@ -168,3 +168,10 @@
 .chain-actions-note { font-size: 9.5px; color: #8a9182; line-height: 1.7; margin: 8px 0 0; }
 @media (max-width: 1200px) { .chain-pools { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 620px) { .chain-pools { grid-template-columns: 1fr; } .chain-actions-head { flex-direction: column; } }
+
+/* 数据状态行：数据、规则、AI 三种状态分开说 */
+.data-status { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; font-size: 10px; color: #6f7a65; background: #f2f5ea; border: 1px solid #dde4d0; border-radius: 4px; padding: 6px 10px; margin: 8px 0 10px; }
+.data-status.is-warn { background: #f8f0e2; border-color: #e6d3b4; color: #8a5a2b; }
+.data-status-item { display: inline-flex; align-items: center; gap: 5px; }
+.data-status-item.is-loading { color: #52783d; }
+.chain-loading.is-blocked { color: #a5563c; }

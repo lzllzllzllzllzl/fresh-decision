@@ -58,3 +58,14 @@ test('市场下调重新计算报价；数据不足显式给出警告', () => {
   assert.equal(forecastDemand(short, 'blueberry', offsetDate(short.store.date, 1)).insufficient, true);
   assert.ok(computePlan(short).warnings.some(warning => warning.includes('依据不足')));
 });
+test('全局缓冲与品类例外：样本不足的品类按 0%，其他品类仍按全局比例', () => {
+  const short = applyScenario(createDemoSnapshot(), 'data-short');
+  const plan = computePlan(short, 'balanced', 2000, 'base', { bufferPct: 0.08 });
+  assert.equal(plan.bufferPct, 0.08);
+  const blueberry = plan.restock.find(row => row.productId === 'blueberry')!;
+  assert.ok(blueberry.sampleDays < 7);
+  assert.equal(blueberry.safetyBuffer, 0, '样本不足的品类取消额外缓冲');
+  const cherry = plan.restock.find(row => row.productId === 'cherry')!;
+  assert.ok(cherry.safetyBuffer > 0, '样本充足的品类仍按全局缓冲');
+  assert.equal(plan.restock.filter(row => row.safetyBuffer === 0 && row.sampleDays < 7).map(row => row.name).length, 1);
+});

@@ -11,17 +11,19 @@ type Props = {
   productId: string;
   selectedBatch: string | null;
   blocked: boolean;
+  /** 上次成功读取快照的时间；库存查询失败时用它说明展示的是哪一次快照。 */
+  loadedAt?: string | null;
   onSelect: (product: string, batch: string) => void;
   onOpen: () => void;
 };
 
-export default function FreshnessBoard({ snapshot, plan, productId, selectedBatch, blocked, onSelect, onOpen }: Props) {
+export default function FreshnessBoard({ snapshot, plan, productId, selectedBatch, blocked, loadedAt, onSelect, onOpen }: Props) {
   return <section className="freshness-board" aria-labelledby="freshness-title">
     <div className="freshness-heading">
       <div><span className="paper-kicker">鲜度日历</span><h2 id="freshness-title">每一批，还能卖多久、剩多少？</h2></div>
       <p><span className="fold-legend" aria-hidden="true"><i/><i/><i/></span>一折 = 一个可售日<span>一格纸 = 5 个销售单位 · 含今天</span></p>
     </div>
-    {blocked && <p className="freshness-warning" role="status">库存查询失败，以下批次信息待核对，暂停价格建议。</p>}
+    {blocked && <p className="freshness-warning" role="status">库存查询失败：以下是上次快照{loadedAt ? `（${loadedAt} 读取）` : ''}，数量与品质待核对；价格与补货建议已暂停。</p>}
     <div className="paper-counter">{snapshot.products.map((product, index) => {
       const rows = plan.pricing.filter(row => row.productId === product.id);
       const quantity = rows.reduce((sum, row) => sum + row.quantity, 0);
