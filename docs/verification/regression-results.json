@@ -1,0 +1,241 @@
+{
+  "target": "http://127.0.0.1:4173",
+  "checkedAt": "2026-12-20T15:11:23.417Z",
+  "results": [
+    {
+      "name": "17 张底表都可访问",
+      "ok": true,
+      "detail": {
+        "count": 17
+      }
+    },
+    {
+      "name": "4 类配置表单可编辑",
+      "ok": true,
+      "detail": [
+        "catalog_candidates",
+        "promotion_channels",
+        "customer_segments",
+        "service_policies"
+      ]
+    },
+    {
+      "name": "2 张表支持新增行",
+      "ok": true,
+      "detail": [
+        "catalog_candidates",
+        "customer_segments"
+      ]
+    },
+    {
+      "name": "试销预算 ¥200：成本可复算且不超预算（只剩一个候选时除外）",
+      "ok": true,
+      "detail": {
+        "cost": 142.4,
+        "budget": 200,
+        "rows": 2
+      }
+    },
+    {
+      "name": "试销预算 ¥200：试销量在 3–12 之间",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "试销预算 ¥300：成本可复算且不超预算（只剩一个候选时除外）",
+      "ok": true,
+      "detail": {
+        "cost": 236,
+        "budget": 300,
+        "rows": 3
+      }
+    },
+    {
+      "name": "试销预算 ¥300：试销量在 3–12 之间",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "试销预算 ¥500：成本可复算且不超预算（只剩一个候选时除外）",
+      "ok": true,
+      "detail": {
+        "cost": 420.20000000000005,
+        "budget": 500,
+        "rows": 4
+      }
+    },
+    {
+      "name": "试销预算 ¥500：试销量在 3–12 之间",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "试销预算 ¥800：成本可复算且不超预算（只剩一个候选时除外）",
+      "ok": true,
+      "detail": {
+        "cost": 470.4,
+        "budget": 800,
+        "rows": 4
+      }
+    },
+    {
+      "name": "试销预算 ¥800：试销量在 3–12 之间",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "投放 ¥100 / traffic：分配不超上限，推荐与分配一致",
+      "ok": true,
+      "detail": {
+        "allocated": 100,
+        "budget": 100
+      }
+    },
+    {
+      "name": "投放 ¥100 / revenue：分配不超上限，推荐与分配一致",
+      "ok": true,
+      "detail": {
+        "allocated": 100,
+        "budget": 100
+      }
+    },
+    {
+      "name": "投放 ¥100 / clearance：分配不超上限，推荐与分配一致",
+      "ok": true,
+      "detail": {
+        "allocated": 100,
+        "budget": 100
+      }
+    },
+    {
+      "name": "投放 ¥300 / traffic：分配不超上限，推荐与分配一致",
+      "ok": true,
+      "detail": {
+        "allocated": 230,
+        "budget": 300
+      }
+    },
+    {
+      "name": "投放 ¥300 / revenue：分配不超上限，推荐与分配一致",
+      "ok": true,
+      "detail": {
+        "allocated": 215,
+        "budget": 300
+      }
+    },
+    {
+      "name": "投放 ¥300 / clearance：分配不超上限，推荐与分配一致",
+      "ok": true,
+      "detail": {
+        "allocated": 215,
+        "budget": 300
+      }
+    },
+    {
+      "name": "投放 ¥500 / traffic：分配不超上限，推荐与分配一致",
+      "ok": true,
+      "detail": {
+        "allocated": 430,
+        "budget": 500
+      }
+    },
+    {
+      "name": "投放 ¥500 / revenue：分配不超上限，推荐与分配一致",
+      "ok": true,
+      "detail": {
+        "allocated": 475,
+        "budget": 500
+      }
+    },
+    {
+      "name": "投放 ¥500 / clearance：分配不超上限，推荐与分配一致",
+      "ok": true,
+      "detail": {
+        "allocated": 405,
+        "budget": 500
+      }
+    },
+    {
+      "name": "投放 ¥1000 / traffic：分配不超上限，推荐与分配一致",
+      "ok": true,
+      "detail": {
+        "allocated": 850,
+        "budget": 1000
+      }
+    },
+    {
+      "name": "投放 ¥1000 / revenue：分配不超上限，推荐与分配一致",
+      "ok": true,
+      "detail": {
+        "allocated": 910,
+        "budget": 1000
+      }
+    },
+    {
+      "name": "投放 ¥1000 / clearance：分配不超上限，推荐与分配一致",
+      "ok": true,
+      "detail": {
+        "allocated": 930,
+        "budget": 1000
+      }
+    },
+    {
+      "name": "情景 base：快照可读取",
+      "ok": true,
+      "detail": {
+        "status": 200
+      }
+    },
+    {
+      "name": "情景 market-drop：快照可读取",
+      "ok": true,
+      "detail": {
+        "status": 200
+      }
+    },
+    {
+      "name": "情景 new-order：快照可读取",
+      "ok": true,
+      "detail": {
+        "status": 200
+      }
+    },
+    {
+      "name": "情景 data-short：快照可读取",
+      "ok": true,
+      "detail": {
+        "status": 200
+      }
+    },
+    {
+      "name": "情景 tool-error：快照可读取",
+      "ok": true,
+      "detail": {
+        "status": 200
+      }
+    },
+    {
+      "name": "库存工具失败时采用方案被拒（409）",
+      "ok": true,
+      "detail": {
+        "status": 409
+      }
+    },
+    {
+      "name": "补货金额 = 各行金额之和",
+      "ok": true,
+      "detail": {
+        "restockCost": 588,
+        "purchaseAmount": 588
+      }
+    },
+    {
+      "name": "预计销售额 = Σ 预计销量 × 建议价",
+      "ok": true,
+      "detail": {
+        "pricingTotal": 3063.08,
+        "estimatedTodayRevenue": 3063.08
+      }
+    }
+  ]
+}
