@@ -69,6 +69,7 @@ test('提示词包含当天事实、27 行候选和明确的输出格式', () =>
   const messages = buildDecisionMessages({ snapshot, budget, candidates, goal: '这周想清库存' });
   assert.match(messages.system, /只返回一个 JSON 对象/);
   assert.match(messages.system, /choiceId/);
+  assert.match(messages.system, /默认的取舍顺序/);
   assert.match(messages.user, /当天事实/);
   assert.match(messages.user, /店主目标":"这周想清库存"/);
   assert.equal((messages.user.match(/"id":/g) ?? []).length, 27);
@@ -269,5 +270,8 @@ test('数字核对不把批次号和候选之间的差当成编造', () => {
   const gain = Math.round((steady.estimatedTodayGrossProfit - pick('balanced-15-base').estimatedTodayGrossProfit) * 100) / 100;
   assert.match(snapshot.batches[0].id, /^[A-Z]+-\d+$/);
   assert.deepEqual(unmatchedNumbers(`为 ${snapshot.batches[0].id} 设临期专区；比少让价少赚 ${gain} 元，预算还剩 ${budget - pick('balanced-15-base').purchaseAmount} 元。`, facts), []);
+  // 引用别的候选的指标也算对得上
+  const other = pick('clearance-0-base');
+  assert.deepEqual(unmatchedNumbers(`优先去库存能清到 ${other.expiryRemaining} 盒到期余货，但毛利只有 ${other.estimatedTodayGrossProfit} 元。`, facts), []);
   assert.deepEqual(unmatchedNumbers('采购 667.5 元，多花了 300.25 元。', facts), ['300.25']);
 });

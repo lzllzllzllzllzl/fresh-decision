@@ -6,7 +6,7 @@
 - ECharts：批次售价时间线、历史销量、需求区间。
 - Vercel Functions：库存、方案、对话、执行记录 API。
 - Neon PostgreSQL：持久化店铺数据、销售录入与执行记录。
-- DeepSeek OpenAI 兼容接口：服务端 tool calling 与结构化经营解释。实际模型标识 `deepseek-flash`。
+- DeepSeek OpenAI 兼容接口：服务端 tool calling、AI 经营决策（普通模式加 JSON 提取）与结构化经营解释。实际模型标识 `deepseek-flash`。
 - GitHub：源码、文档、构建脚本；连接 Vercel 后推送触发部署。
 
 ```mermaid
@@ -17,7 +17,7 @@ flowchart LR
   D -->|请求工具| C
   C --> E[(Neon PostgreSQL)]
   C -->|数值与证据| D
-  D -->|澄清与解释| B
+  D -->|选择杠杆、澄清与解释| B
 ```
 
 密钥只从服务端环境变量读取；浏览器仅请求 `/api/*`。数据库、模型不可用时前端明确显示降级，不伪装成实时结果。
@@ -33,7 +33,7 @@ flowchart LR
 | market_prices | product_id、price_date、reference_price | 参考行情；不是保证成交价 |
 | incoming_shipments | product_id、arrival_date、quantity、cost | 已确定到货，避免重复补货 |
 | confirmed_orders | product_id、delivery_date、quantity、minimum_quality | 需保留特定品质货物的订单 |
-| action_records | id、session_id、scenario、plan、actuals、created_at | 方案采用与后续回填 |
+| action_records | id、session_id、scenario、plan、actuals、ai_decision、created_at | 方案采用与后续回填；`ai_decision` 是采用时依据的 AI 决策（杠杆、理由、置信度） |
 | catalog_candidates | id、name、category、spec、reference_price、purchase_price、shelf_life_days、loss_risk、min_order、supplier | 选品候选；与 `products` 分开，保持 3 个在售商品不变 |
 | promotion_channels | id、name、unit_cost、reach_per_unit、conversion_rate、min_budget | 投放渠道参数 |
 | campaigns | id、session_id、budget、objective、allocation | 投放执行记录（本轮未写入，预留给后续） |
@@ -55,6 +55,7 @@ flowchart LR
 - `get_market_prices`：查最新市场参考价。
 - `forecast_demand`：结合可比历史与未被历史覆盖的已确认订单，返回低、基准、高需求情景。
 - `compare_daily_plans`：联合输出今日批次价格、预计销量余货、次日采购和预算占用。
+- `choose_daily_plan`：AI 经营决策。引擎先生成 27 种候选（3 种让价 × 3 档缓冲 × 3 种需求情景），模型只在候选里选杠杆并说明理由；返回 `{source: 'deepseek' | 'rules', decision, elapsedMs, trace}`。失败时回退默认杠杆，并在 `trace.result.debug` 留下结束原因、思考长度和返回开头。
 - `get_execution_history`：查本会话采用过的方案与回填。
 - `get_uploaded_sales`：查本会话已确认的售货单与全天汇总，返回实际销售及信息缺口；全天汇总优先，避免与单据重复相加。
 - `recommend_assortment`：按毛利、同品类趋势、货架期和损耗风险给候选品类排序，每个品类先取一个，输出试销量；没有销售历史的候选标为试销。
@@ -78,13 +79,15 @@ flowchart LR
 
 既有库存采购成本已经发生：出清方案应考虑未来回款与损耗；新增采购则考虑新增成本。单独展示历史成本口径的预计毛利，避免把低于成本卖旧货直接视为不可执行。
 
+`computePlan(snapshot, strategy, budget, demandLevel, { bufferPct })` 的前三个参数就是 AI 可选的三个杠杆；不传 `bufferPct` 时沿用原规则（优先去库存 0%，其余 8%），所以原有调用和测试结果不变。
+
 ## 5. 对话与每日摘要
 
 对话 API 读取最近有限条消息，DeepSeek 选择工具、追问或总结；数值结论由工具提供。工具发生错误时模型必须标缺口。
 
-每日经营摘要与卡片由同一份事实快照驱动。前端先显示数据库和计算结果，再请求模型解释，防止模型延迟遮住库存与报价。
+两张决策卡和 AI 决策由同一份事实快照驱动。前端先显示数据库和引擎按默认杠杆算出的结果，再请求 `POST /api/plan`，防止模型延迟遮住库存与报价；决策只带回三个杠杆，前端用同一个 `computePlan` 重算两张卡，所以卡片、候选表和采用时保存的方案一致。
 
-模型文本、结构化建议与数值卡片分开：卡片价格和数量只能来自 `compare_daily_plans` 的结果，不接受模型自由填入的数值。
+模型文本、AI 的选择与数值卡片分开：卡片价格和数量只能来自引擎（服务端 `compare_daily_plans`，前端 `computePlan`），模型只决定杠杆，不接受它自由填入的数值；它写进理由的数字会与候选表核对。
 
 模型可以通过 `demandLevel` 与 `budget` 调用工具比较新条件。`applyToDashboard=true` 只用于店主明确要求按新条件重算；假设比较不改变当前卡片。采用时 API 用同样的需求情景、预算与策略重新计算后保存。
 
@@ -140,3 +143,20 @@ GitHub 默认创建独立私有仓库，连接 Vercel。Vercel 前端构建 `npm
 口令由 `STORE_WRITE_TOKEN` 提供：生产环境未配置时写入直接拒绝；本地开发未配置时放行，方便联调。前端把口令存在 sessionStorage（`src/lib/writeClient.ts`），关闭浏览器即失效。
 
 大模型只能“提议”：`propose_sales_entry` 工具返回提案对象，`runAssistant` 把它放进 `ChatResult.proposals`，页面用 `WriteProposalCard` 展示“查看变更 → 确认写入”。没有配置 `DEEPSEEK_API_KEY` 或模型调用失败时，`parseSalesStatement()` 用规则解析“商品 + 盒数”这类明确说法生成同样的提案，并明确标注“模型暂时不可用，按规则整理”；解析不出就不提议。
+
+## 11. AI 经营决策
+
+三层分工：引擎算数字，AI 做取舍，店主确认。
+
+| 层 | 位置 | 做什么 | 不做什么 |
+|---|---|---|---|
+| 引擎 | `src/lib/planner.ts`、`src/lib/decision.ts` 的 `generateCandidates` | 对任意一组杠杆（让价力度、明日缓冲 0–20%、需求情景）算出完整方案；候选固定为 3 × 3 × 3 = 27 种 | 不做取舍 |
+| AI | `src/server/decision.ts`、`POST /api/plan` | 读当天事实和候选表，选择一个候选（或范围内的缓冲值），给出结论、理由、观察点、执行动作和被否决的做法 | 不自己算数，不改库存和价格 |
+| 店主 | `src/App.tsx`、`src/AiDecisionCard.tsx` | 看选择和依据，手动改任一杠杆，采用后才写 `action_records`（含 `ai_decision`） | 不确认就不落库 |
+
+- **校验**：`validateDecision` 用 zod 校验模型输出。`choiceId` 必须在候选里，或 `levers` 在范围内（缓冲夹到 0–20%）；标题和理由必填。`unmatchedNumbers` 把理由里的金额、价格和三位以上数量与候选表核对，批次号、百分比、个位数和候选之间的差不核对；对不上时加一条提示，仍采用它的选择。
+- **提示词**：系统提示说明任务、三个杠杆、硬约束和默认取舍顺序（先看今天到期的货能否卖完，再比毛利，再比缺货风险；店主目标优先），要求只返回一个 JSON 对象。同一天的数据按同一顺序取舍，避免每次刷新换一个方案。
+- **模型调用**：普通模式，`temperature 0.15`、`max_tokens 8000`，整次上限 60 秒。`deepseek-flash` 会先思考，开 JSON 模式时返回无法解析，所以用 `extractJson` 宽松提取（去思考段和代码围栏，截断时补齐引号和括号）。第一轮没有正文、不是 JSON 或选择无效时，带着具体问题重发一次。
+- **回退**：没有 key、超时、两轮都失败时 `source='rules'`，杠杆取“平衡经营 · 8% · 基准需求”，文案来自 `plan.recommendation`；`trace.result.debug` 记录 `finishReason`、`reasoningChars`、`completionTokens` 和返回前 200 字，服务端同时打一行日志。
+- **聊天**：`choose_daily_plan` 工具调用同一个 `decideDailyPlan`，默认把杠杆应用回两张卡（`applyToDashboard=false` 只比较）；决策回退成规则建议时，这次工具调用记为未成功。
+- **迁移**：`scripts/migrate-decision.ts` 给 `action_records` 加 `ai_decision JSONB`，可重复执行；采用方案时写入，经营记录读回并在列表里标“AI 建议”。

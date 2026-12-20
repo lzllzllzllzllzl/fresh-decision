@@ -110,7 +110,7 @@ export function factNumbers(snapshot: Snapshot, budget: number, candidate: PlanC
     budget, Math.round(candidate.levers.bufferPct * 100),
     candidate.estimatedTodayRevenue, candidate.estimatedTodayGrossProfit, candidate.expiryRemaining,
     candidate.purchaseAmount, candidate.restockBoxes, candidate.shortageRisk, candidate.leftover,
-    ...candidates.map(item => budget - item.purchaseAmount), ...differences,
+    ...candidates.flatMap(item => [budget - item.purchaseAmount, item.estimatedTodayRevenue, item.estimatedTodayGrossProfit, item.purchaseAmount, item.expiryRemaining, item.restockBoxes, item.shortageRisk, item.leftover]), ...differences,
     ...plan.pricing.flatMap(row => [row.quantity, row.suggestedPrice, row.estimatedSold, row.remaining, row.ageDays, row.daysLeft + 1]),
     ...plan.restock.flatMap(row => [row.demandLow, row.demandBase, row.demandHigh, row.safetyBuffer, row.usableCarryover, row.incoming, row.suggestedQuantity, row.confirmedOrders]),
     ...snapshot.batches.map(batch => batch.quantity),
@@ -208,6 +208,7 @@ export function buildDecisionMessages(options: { snapshot: Snapshot; budget: num
 - 今天到期的批次卖不掉就是损耗（到期余货），但让价太多会损失毛利；
 - 多采购能降低明日缺货风险，但要占用预算，卖不完会变成明日余量；
 - 店主目标不是“未说明”时，优先满足店主目标。
+默认的取舍顺序（同一天的数据要给出同一个选择，不要凭感觉换）：先看今天到期的货能不能卖完，到期余货更少的优先；到期余货相同的做法里选预计毛利更高的；毛利接近时选明日缺货风险更小的；明日余量和采购额只在前面分不出高下时才用来取舍。如果当天的批次、确认订单、星期或店主目标让别的考虑更重要，在 reason 里写明是哪一条。
 约束：采购额不能超过预算；今天到期的余货不能留到明天卖；只能选表里已有的 choiceId，或者在 levers 里给出范围内的值（缓冲 0–20%）。
 只返回一个 JSON 对象，不要 markdown，格式：
 {"choiceId":"候选 id 或 null","levers":{"pricing":"steady|balanced|clearance","bufferPct":0.08,"demandLevel":"low|base|high"},"confidence":"high|medium|low","headline":"20 字内，今天先做什么","reason":"120 字内，为什么选它，必须引用表里的数字","watch":"60 字内，要观察什么","actions":["1 到 3 条今天就能做的执行动作"],"rejected":[{"choiceId":"最明显被放弃的候选 id","why":"40 字内为什么不选"}]}

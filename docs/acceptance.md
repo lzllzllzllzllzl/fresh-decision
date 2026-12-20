@@ -45,7 +45,7 @@
 
 `scripts/migrate-writes.ts` 新增 4 张表：`daily_sales_actual`（实际流水，`UNIQUE(product_id, sale_date)`）、`sales_day_totals`（当日总额）、`write_previews`（预览，30 分钟过期）、`write_audit`（审计）。`daily_sales` 种子表结构不变，`readSnapshot()` 用 `mergeSales()` 让实际流水按“商品 + 日期”覆盖种子。
 
-`tests/writes.test.ts` 覆盖纯函数部分，`npm test` 共 25 项全部通过：
+`tests/writes.test.ts` 覆盖纯函数部分，`npm test` 当时共 25 项全部通过：
 
 | 用例 | 预期 | 结果 |
 |---|---|---|
@@ -73,6 +73,37 @@
 - 手机宽度下四步条折成两行，页面无横向溢出。
 
 修复过的路由问题：`/api/writes/preview` 原本在 dev server 和 Vercel 都返回 404，现 dev server 按前缀分发，`vercel.json` 增加 `/api/writes/(.*)` 重写。
+
+## AI 经营决策（2026-12-20）
+
+`scripts/migrate-decision.ts` 给 `action_records` 加 `ai_decision JSONB`，可重复执行；本地和线上共用同一个 Neon 库，迁移后线上 `/api/actions` 正常返回。
+
+`tests/decision.test.ts` 15 项，`npm test` 共 40 项全部通过：
+
+| 用例 | 预期 | 结果 |
+|---|---|---|
+| 27 种候选 | 数量恰好 27、id 唯一、采购额都不超预算，结果与 `computePlan` 一致；默认杠杆就是原来的平衡经营方案 | 通过 |
+| 选择校验 | 表内 `choiceId` 采用；未知 id 且没有杠杆、缺标题、非对象都拒绝；越界缓冲夹到 0–20%，不在三档里的缓冲照用但 `choiceId` 留空 | 通过 |
+| 数字核对 | 金额、价格和三位以上数量要与候选表对得上；百分比、个位数、批次号（BL-1217）、候选之间的差和别的候选的指标不核对 | 通过 |
+| 提示词 | 含当天事实、27 行候选、输出格式和默认取舍顺序 | 通过 |
+| 注入模型 | 合法选择 → `source='deepseek'`，按杠杆重算的数字等于 `computePlan`；编造表外数字时加提示但仍采用 | 通过 |
+| 回退 | 选择无效、返回垃圾、抛错、超时 → `source='rules'` 并说明原因；没有 key 时发 0 次请求 | 通过 |
+| 宽松提取 | 代码围栏、思考段、前后夹解释、被截断的回复都能取出 JSON；截断时丢掉没写完的一项 | 通过 |
+| 重试 | 第一轮不是 JSON 或选择无效时带着具体问题重发，第二轮合法则采用；两轮都失败才回退，并在调用记录里留下诊断 | 通过 |
+| 真实请求形状 | 不带 `response_format`、`max_tokens=8000`；只有思考没有正文时会再要一次，两次都空才回退 | 通过 |
+
+本地（无模型 key）：`POST /api/plan` 5 毫秒返回 `source='rules'`，杠杆为平衡经营 / 8% / 基准需求；浏览器 1204 与 390 宽度下决策卡、三个杠杆下拉、“看看依据”候选表、手动调整都正常。窄屏下“要观察的事”曾被按钮挤成一列一个字，已改为文字独占一行。
+
+线上（Vercel Production，真实 DeepSeek）发现并修复的问题：
+
+| 现象 | 原因 | 处理 |
+|---|---|---|
+| 首次部署后 `/api/plan` 返回“不是合法 JSON”，页面显示规则建议 | 决策调用开了 `response_format=json_object`，该模式下模型返回无法解析；同一模型在普通模式下返回的 JSON 正常 | 改为普通模式加 `extractJson` 宽松提取，无效时带具体问题重发一次 |
+| 第二次部署后页面一次拿到“AI 没有返回内容” | `deepseek-flash` 先思考，`max_tokens=2000` 不够时正文为空 | `max_tokens` 提到 8000、上限 60 秒；正文为空也先重发一次，回退时记录结束原因和思考长度 |
+| 数字核对把 BL-1217 的 1217、两个候选的毛利差 185.54 当成编造 | 核对范围太窄 | 批次号和候选之间的差不再核对，并把全部候选的指标放进可对范围 |
+| 同样的数据两次给出不同选择 | 取舍标准没写清 | 提示词写明默认取舍顺序，`temperature` 降到 0.15 |
+
+提交 `163b7c2` 部署后连续 3 次调用 `/api/plan` 均返回 `source='deepseek'`，耗时 11–18 秒，理由引用的都是候选表里的数。聊天问“今天怎么卖，帮我定个方案”会调用 `choose_daily_plan` 并把选择带回看板。
 
 ## 已观察到的结果（2026-12-06）
 

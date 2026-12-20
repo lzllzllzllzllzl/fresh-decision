@@ -19,7 +19,7 @@ async function callDeepSeek(messages: Message[], signal: AbortSignal): Promise<M
   const response = await fetch(`${base}/chat/completions`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${process.env.DEEPSEEK_API_KEY}` },
-    body: JSON.stringify({ model, messages, temperature: 0.3, max_tokens: 8000 }),
+    body: JSON.stringify({ model, messages, temperature: 0.15, max_tokens: 8000 }),
     signal,
   });
   if (!response.ok) throw new Error(`模型服务 ${response.status}`);
