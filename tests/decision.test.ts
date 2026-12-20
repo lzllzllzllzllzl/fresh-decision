@@ -70,6 +70,8 @@ test('提示词包含当天事实、27 行候选和明确的输出格式', () =>
   assert.match(messages.system, /只返回一个 JSON 对象/);
   assert.match(messages.system, /choiceId/);
   assert.match(messages.system, /默认的取舍顺序/);
+  assert.match(messages.system, /必须逐级执行/);
+  assert.match(messages.system, /不要因为某一档缓冲/);
   assert.match(messages.user, /当天事实/);
   assert.match(messages.user, /店主目标":"这周想清库存"/);
   assert.equal((messages.user.match(/"id":/g) ?? []).length, 27);
