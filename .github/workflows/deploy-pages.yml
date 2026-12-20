@@ -1,0 +1,57 @@
+name: Publish GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# 发布过程中不允许取消，避免 Pages 停在半途；同一时间只跑一个。
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Run tests
+        run: npm test
+
+      - name: Build the static site
+        env:
+          # 资源路径带 /fresh-decision/ 前缀，和 GitHub Pages 的项目站点地址一致
+          GITHUB_PAGES: "true"
+          # 静态页调用 Vercel 上的服务端 API（/api/*，服务端允许跨域）
+          VITE_API_BASE: https://fresh-decision.vercel.app
+        run: npm run build:pages
+
+      - name: Drop macOS metadata
+        run: find dist -name .DS_Store -type f -delete
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

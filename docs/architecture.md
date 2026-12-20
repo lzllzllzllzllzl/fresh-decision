@@ -105,6 +105,8 @@ flowchart LR
 
 GitHub 默认创建独立私有仓库，连接 Vercel。Vercel 前端构建 `npm run build` 输出 `dist`，服务端使用 API Functions，生产和预览环境配置凭证。
 
+GitHub Pages 镜像由 `.github/workflows/deploy-pages.yml` 在每次推送到 `main` 时自动构建：`GITHUB_PAGES=true` 让资源路径带 `/fresh-decision/` 前缀，`VITE_API_BASE=https://fresh-decision.vercel.app` 让静态页调用生产 API；构建产物经 `upload-pages-artifact` 和 `deploy-pages` 发布，Pages 来源为 GitHub Actions。`gh-pages` 分支是启用 Actions 之前的手工构建，不再参与发布。
+
 上线验证：首页可访问、数据库读取成功、方案能重算、真实模型完成一轮工具调用、执行记录可写可回读、无密钥进入客户端构建。
 
 ## 8. 售货单识图与实际销售录入

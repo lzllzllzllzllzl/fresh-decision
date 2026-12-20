@@ -73,7 +73,7 @@ node --env-file=/path/to/private/runtime.env --import tsx scripts/migrate-writes
 - 新增全链路四张卡：选品试销、投放预算分配、获客动作、客服政策问答；配置来自 Neon 的四张全链路表。
 - 真实调用 DeepSeek Flash，API 标识由模型接口验证为 `deepseek-flash`。
 - Neon PostgreSQL 保存库存、销售、行情、事件、执行记录与全链路配置，页面实时读取；售货单上传后保存为销售录入，确认后可再写入实际流水，实际流水覆盖种子数据参与预测。
-- GitHub 托管源码，Vercel 部署前端和服务端 API。
+- GitHub 托管源码；Vercel 部署前端和服务端 API；GitHub Pages 镜像由 GitHub Actions 在每次推送 `main` 时自动构建发布（`.github/workflows/deploy-pages.yml`），页面调用 Vercel 生产接口。
 - 折纸水果陈列台展示规格和库存；每个批次的折叠日历用一折表示一个剩余可售日，再用一格纸表示 5 个销售单位，折下的纸格是今日预计卖掉的存量，立着的纸格是今日结束后预计还剩的存量。
 - DeepSeek Flash 直接识别售货单图片或销售文字，店主核对结构化结果后保存 Neon；支持直接录入全天销售额。
 - 营业日为种子刷新到的当天（当前 2026-12-20），Asia/Shanghai；历史销量与行情为数据库初始化数据，预测与弹性为估算规则。
