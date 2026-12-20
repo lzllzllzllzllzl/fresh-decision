@@ -221,3 +221,11 @@ GitHub Pages 镜像由 `.github/workflows/deploy-pages.yml` 在每次推送到 `
 - 鲜度日历 → 03 批次价格与依据：产品标签和“现在库里还剩”常显，价格曲线和批次依据默认折叠，展开时才加载图表；折叠/展开不改变当前方案。
 - 04 最近七天 → 05 不同做法。
 - 库存页负责详细核查：01 批次明细 + 02 批次价格曲线与计算依据（常显）。
+
+移动端（T11）：
+
+- 固定底部入口：`≤820px` 显示“采用方案 / 问助手”两个按钮，固定在视口底部（含 `env(safe-area-inset-bottom)`），`.workspace` 留 72px 底部内边距，不遮挡内容；聊天输入聚焦时用 `body:has(.chat-form textarea:focus)` 隐藏，避免挡住输入框和系统键盘。
+- “问助手”滚动到助手面板并聚焦输入框（输入框禁用时只滚动，不强行聚焦）。
+- 密集表格都在容器内横向滚动（`.chain-table-wrap`、`.data-table-wrap`、`.table-scroll`），卡片 `min-width: 0`，390px 和 768px 下无整页横向溢出。
+- 弹窗：`.modal` 和 `.data-modal` 都有 `max-height` + `overflow: auto`；`.modal-close` 改为 sticky，`.data-modal-actions` sticky 在底部，关闭/预览/确认始终可操作。
+- 销售录入和经营记录两个页面保持挂载（`hidden` 切换），切换页面后记录列表的展开状态保留；商品、批次、折叠状态在 React state 里。

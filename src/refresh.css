@@ -44,3 +44,19 @@
 .batch-details summary { cursor: pointer; font-size: 10.5px; color: #52783d; padding: 7px 0; }
 .batch-details[open] summary { margin-bottom: 6px; }
 @media (max-width: 820px) { .focus-head { flex-direction: column; } .focus-actions { width: 100%; } .focus-actions button { flex: 1; justify-content: center; } }
+
+/* 移动端固定入口：今日行动 / 问助手；不遮挡内容，聊天输入聚焦时隐藏 */
+.mobile-actions { display: none; }
+@media (max-width: 820px) {
+  .mobile-actions { display: flex; gap: 8px; position: fixed; left: 0; right: 0; bottom: 0; z-index: 60; padding: 9px 14px calc(9px + env(safe-area-inset-bottom)); background: rgba(251, 250, 242, .97); border-top: 1px solid #e4e0cf; backdrop-filter: blur(6px); }
+  .mobile-actions button { flex: 1; justify-content: center; font-size: 12px; padding: 10px 12px; }
+  .workspace { padding-bottom: 72px; }
+}
+/* 弹窗：关闭按钮和底部操作在小屏滚动时保持可见 */
+.modal-close { position: sticky; top: 0; margin-left: auto; display: block; z-index: 2; }
+.data-modal-actions { position: sticky; bottom: -20px; background: var(--paper, #fffaf0); padding: 10px 0; margin-top: 12px; }
+
+/* 聊天输入聚焦时隐藏固定入口（:has 由浏览器判断，避免状态和 DOM 不同步） */
+@media (max-width: 820px) {
+  body:has(.chat-form textarea:focus) .mobile-actions { display: none; }
+}
