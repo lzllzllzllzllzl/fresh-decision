@@ -8,6 +8,7 @@ import {
   recommendAssortment,
   staticChainConfig,
   suggestAcquisition,
+  summarizeSelection,
 } from '../src/lib/chain';
 import { validateCandidateUnits } from '../src/lib/writeLogic';
 
@@ -108,6 +109,16 @@ test('袋装、盒装、按份的商品各用自己的销售单位，摘要和�
     assert.ok(plan.recommendation.includes(`${row.name} ${row.suggestedTrial} ${row.unit}`), row.name);
   }
   assert.doesNotMatch(plan.recommendation, /苹果 \d+ 盒|香蕉 \d+ 盒/);
+});
+
+test('六节点摘要里的选品一句话也带各自单位，不写死“盒”', () => {
+  const config = staticChainConfig();
+  const plan = recommendAssortment(snapshot, config, { budget: 300, limit: 3 });
+  const summary = summarizeSelection(plan.rows);
+  assert.equal(summary.split('、').length, 3);
+  for (const row of plan.rows) assert.ok(summary.includes(`${row.name} ${row.suggestedTrial} ${row.unit}`), row.name);
+  const changed = recommendAssortment(snapshot, { ...config, catalogCandidates: [{ ...pick(config, 'apple'), unit: '包' }, pick(config, 'grape')] }, { budget: 300 });
+  assert.ok(summarizeSelection(changed.rows).includes(`苹果 ${changed.rows.find(row => row.id === 'apple')!.suggestedTrial} 包`));
 });
 
 test('修改配置里的单位后，试销摘要同步更新', () => {

@@ -118,6 +118,11 @@ export interface SelectionPlan {
   recommendation: string;
 }
 
+/** 六节点摘要用的选品一句话：每个候选带自己的销售单位，和选品卡里的试销列一致。 */
+export function summarizeSelection(rows: SelectionRow[], limit = 3): string {
+  return rows.slice(0, limit).map(row => `${row.name} ${row.suggestedTrial} ${row.unit}`).join('、');
+}
+
 export interface PromotionRow {
   channelId: string;
   name: string;

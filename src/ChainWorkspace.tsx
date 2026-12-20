@@ -7,6 +7,7 @@ import {
   recommendAssortment,
   staticChainConfig,
   suggestAcquisition,
+  summarizeSelection,
   type AcquisitionPlan,
   type PromotionObjective,
   type PromotionPlan,
@@ -78,7 +79,7 @@ export default function ChainWorkspace({ snapshot, plan, scenario, refreshKey = 
 
   const view = data ?? fallback;
   const serviceConfig = useMemo(() => ({ ...staticChainConfig(), servicePolicies: view.service.policies }), [view.service.policies]);
-  const topSelection = view.selection.rows.slice(0, 3).map(row => `${row.name} ${row.suggestedTrial} 盒`).join('、');
+  const topSelection = summarizeSelection(view.selection.rows);
   const nodeKpi: Record<string, string> = {
     selection: topSelection || '暂无候选',
     promotion: `¥${money(view.promotion.budget)} · ${view.promotion.totalOrders} 单`,
