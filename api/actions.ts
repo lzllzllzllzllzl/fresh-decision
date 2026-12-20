@@ -2,8 +2,11 @@ import type { ServerResponse } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { body, contextSchema, sessionSchema, respond, errorResponse, preflight, type ApiRequest } from '../src/server/http.js';
-import { database, executionHistory, readSnapshot } from '../src/server/db.js';
+import { database, executionHistory, readChainData, readSnapshot } from '../src/server/db.js';
+import { existingColumns } from '../src/server/tables.js';
 import { computePlan } from '../src/lib/planner.js';
+import { buildActionPlan } from '../src/lib/actions.js';
+import { planPromotion, recommendAssortment, staticChainConfig, suggestAcquisition } from '../src/lib/chain.js';
 
 const actualSchema = z.object({
   id: z.string().uuid(), sessionId: sessionSchema,
@@ -34,7 +37,25 @@ export default async function handler(req: ApiRequest, res: ServerResponse) {
           ? computePlan(snapshot, c.strategy, c.budget, c.demandLevel)
           : computePlan(snapshot, c.strategy, c.budget, c.demandLevel, { bufferPct: c.bufferPct });
       const id = randomUUID();
-      await database().query('INSERT INTO action_records(id,session_id,scenario,plan,ai_decision) VALUES($1,$2,$3,$4::jsonb,$5::jsonb)', [id,c.sessionId,c.scenario,JSON.stringify(plan),c.aiDecision?JSON.stringify(c.aiDecision):null]);
+      // 行动单：采用时把当时的试销、投放、获客、补货动作一起存下来，历史记录不随当前配置改写。
+      let chain = staticChainConfig();
+      try { chain = await readChainData(); } catch { /* 配置表不可用时用静态配置 */ }
+      const actionPlan = buildActionPlan({
+        snapshot, plan,
+        promotion: planPromotion(snapshot, chain, { budget: c.budget, objective: 'revenue' }),
+        acquisition: suggestAcquisition(snapshot, chain),
+        selection: recommendAssortment(snapshot, chain, { budget: 300 }),
+      });
+      // 表里还没有 actions 列时（迁移未跑）只存方案本身，不因为缺列让采用失败。
+      const hasActions = (await existingColumns('action_records')).has('actions');
+      await database().query(
+        hasActions
+          ? 'INSERT INTO action_records(id,session_id,scenario,plan,ai_decision,actions) VALUES($1,$2,$3,$4::jsonb,$5::jsonb,$6::jsonb)'
+          : 'INSERT INTO action_records(id,session_id,scenario,plan,ai_decision) VALUES($1,$2,$3,$4::jsonb,$5::jsonb)',
+        hasActions
+          ? [id, c.sessionId, c.scenario, JSON.stringify(plan), c.aiDecision ? JSON.stringify(c.aiDecision) : null, JSON.stringify(actionPlan)]
+          : [id, c.sessionId, c.scenario, JSON.stringify(plan), c.aiDecision ? JSON.stringify(c.aiDecision) : null],
+      );
       return respond(res,201,{ id, records: await executionHistory(c.sessionId) });
     }
     if (req.method === 'PATCH') {

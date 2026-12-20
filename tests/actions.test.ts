@@ -83,6 +83,17 @@ test('调整投放方案后，行动摘要同步变化', () => {
   assert.notEqual(small.actions.find(action => action.id === 'promo:group-buy')!.cost, large.actions.find(action => action.id === 'promo:group-buy')!.cost);
 });
 
+test('行动单可以存进经营记录，历史记录不随配置变化', () => {
+  const plan = actionPlanFor();
+  const stored = JSON.parse(JSON.stringify(plan)) as typeof plan;
+  assert.equal(stored.summary, plan.summary);
+  assert.ok(stored.actions.every(action => action.name.length > 0 && action.cost >= 0));
+  assert.ok(stored.summary.includes('三笔预算各自独立'));
+  // 配置或预算变化后，存下来的行动单不变（历史记录保存的是当时的快照）
+  const changed = actionPlanFor(1000);
+  assert.notEqual(changed.summary, stored.summary);
+});
+
 test('可行性检查：活动订单不计入补货、已确认订单不随情景减少、临期与库存不足要提示', () => {
   const plan = actionPlanFor();
   assert.ok(plan.feasibility.some(note => note.text.includes('没有计入次日补货需求')));

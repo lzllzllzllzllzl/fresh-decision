@@ -517,3 +517,12 @@ T08 第 2–4 条（问助手按钮随政策／商品／批次／预算／情景
 回归命令：`npm test`（77 项）、`npx tsc --noEmit`、`npm run build:pages`、`npm run verify:ledger`、`npm run verify:scope`、`npm run verify:regression`（31/31）。结果在 `docs/verification/regression-results.json`。
 
 **唯一没有完成的是“AI 快捷问答上下文及 OCR 能力单独实测”**：本机没有配置 `DEEPSEEK_API_KEY`，这一项不能标记为通过，需要部署后在有 key 的环境里实测。
+
+## 整改 T05 补充：行动单持久化（2026-12-20）
+
+原文 T05 要求“历史方案不会因当前配置变化被静默改写”。第一轮只把当日方案（价格、采购量、AI 决策）存进经营记录，投放/获客动作仍是实时视图。补充：
+
+- `action_records` 增加 `actions JSONB`（迁移脚本 `scripts/migrate-actions.ts`，`ADD COLUMN IF NOT EXISTS`，不改已有行）；本地已执行，生产部署前需执行一次。
+- 采用方案时把当时的行动单（试销、投放、获客、补货、预算池、可行性提示）一起存下来；表里还没有这一列时只存方案本身，采用不会失败。
+- 经营记录卡新增“本次行动单（采用时保存）”：摘要、每条动作的成本、同一场活动说明。
+- 验证：`POST /api/actions` 后 `GET /api/actions` 返回的记录带 `actions`（8 条动作、摘要、数据版本）；测试记录已删除，经营记录回到 13 条。单测 78/78。

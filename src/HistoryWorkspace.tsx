@@ -237,6 +237,14 @@ export default function HistoryWorkspace({ records, loadState, storeCount, strat
                 </div>
                 <p className="history-data-version">数据版本：{record.plan.dataVersion ?? '旧记录未记录'} · 采用时的参数和计算结果已存在这条记录里，不随当前配置变化。</p>
               </details>
+              {record.actions && <details className="history-plan">
+                <summary>本次行动单（采用时保存）</summary>
+                <p className="history-action-summary">{record.actions.summary}</p>
+                <div className="history-plan-tags">
+                  {record.actions.actions.map(action => <span key={action.id}>{action.name}<b>¥{money(action.cost)}</b></span>)}
+                </div>
+                <p className="history-data-version">{record.actions.duplicates.length ? record.actions.duplicates.map(item => item.text).join(' ') : '同一场活动只算一次；推广、试销、次日采购三笔预算各自独立。'}</p>
+              </details>}
             </div>
           </article>;
         })}

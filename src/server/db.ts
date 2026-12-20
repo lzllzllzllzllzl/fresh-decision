@@ -52,7 +52,7 @@ export async function snapshotWithFallback(scenario: Scenario) {
 
 export async function executionHistory(sessionId: string): Promise<ActionRecord[]> {
   const rows = await database().query('SELECT * FROM action_records WHERE session_id = $1 ORDER BY created_at DESC LIMIT 12', [sessionId]);
-  return rows.map(row => ({ id: row.id, sessionId: row.session_id, scenario: row.scenario, plan: row.plan, actuals: row.actuals, aiDecision: row.ai_decision ?? null, createdAt: row.created_at }));
+  return rows.map(row => ({ id: row.id, sessionId: row.session_id, scenario: row.scenario, plan: row.plan, actuals: row.actuals, aiDecision: row.ai_decision ?? null, actions: row.actions ?? null, createdAt: row.created_at }));
 }
 
 /** 读取全链路四张配置表；表不存在或数据库不可用时抛错，由调用方回退到静态配置。 */

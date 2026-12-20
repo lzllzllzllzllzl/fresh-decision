@@ -183,3 +183,6 @@
 .next-round-uses { margin: 8px 0; padding-left: 16px; font-size: 10px; color: #5a7151; line-height: 1.8; }
 .next-round-note { font-size: 9.5px; color: #8a9182; line-height: 1.7; margin-top: 8px; }
 @media (max-width: 620px) { .next-round-summary { grid-template-columns: 1fr; } }
+
+/* 采用时保存的行动单 */
+.history-action-summary { font-size: 10px; color: #5a7151; line-height: 1.8; margin: 4px 0 6px; }

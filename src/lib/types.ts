@@ -185,6 +185,8 @@ export interface ActionRecord {
   plan: DailyPlan;
   /** 采用时依据的 AI 决策；店主手动调整后采用则为空。 */
   aiDecision?: AiDecision | null;
+  /** 采用时保存的统一行动单（试销、投放、获客、补货）；旧记录没有这个字段。 */
+  actions?: import('./actions').ActionPlan | null;
   actuals: {
     revenue?: number;
     waste?: number;
