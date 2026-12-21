@@ -18,7 +18,7 @@ export const TABLE_SPECS: TableSpec[] = [
     orderBy: 'position', scope: 'store',
   },
   {
-    name: 'batches', label: '批次库存', description: '按批次管理货龄与可售时间', source: '种子数据（营业日刷新）', impact: '今日定价、次日补货',
+    name: 'batches', label: '批次库存', description: '按批次管理货龄与可售时间', source: '种子数据（营业日刷新）+ 店主补货录入', impact: '今日定价、次日补货',
     columns: [{ name: 'id', label: 'ID' }, { name: 'product_id', label: '商品' }, { name: 'arrived_on', label: '到货日', format: 'date' }, { name: 'sell_by', label: '可售截止日', format: 'date' }, { name: 'quantity', label: '数量', format: 'int' }, { name: 'cost', label: '采购成本（元）', format: 'money' }, { name: 'quality', label: '品质' }],
     orderBy: 'id', scope: 'store',
   },
@@ -33,7 +33,7 @@ export const TABLE_SPECS: TableSpec[] = [
     orderBy: 'price_date DESC, product_id', scope: 'store',
   },
   {
-    name: 'incoming_shipments', label: '在途到货', description: '已确定到货，避免重复采购', source: '种子数据', impact: '补货扣除在途',
+    name: 'incoming_shipments', label: '在途到货', description: '已确定到货，避免重复采购', source: '种子数据 + 店主补货录入', impact: '补货扣除在途',
     columns: [{ name: 'id', label: 'ID' }, { name: 'product_id', label: '商品' }, { name: 'arrival_date', label: '到货日', format: 'date' }, { name: 'quantity', label: '数量', format: 'int' }, { name: 'cost', label: '采购成本（元）', format: 'money' }],
     orderBy: 'arrival_date, id', scope: 'store',
   },

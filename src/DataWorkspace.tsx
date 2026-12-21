@@ -47,6 +47,7 @@ const sourceLabels: Record<string, string> = {
 };
 const kindLabels: Record<string, string> = {
   'sales.upsert': '销售流水', 'day_total.upsert': '当日总额', 'config.upsert': '修改配置', 'config.insert': '新增配置',
+  'shipment.insert': '在途订货', 'batch.insert': '到货批次',
 };
 const csv = (value: unknown) => String(value ?? '').split(/[,，]/).map(item => item.trim()).filter(Boolean).join(',');
 const isTrue = (value: unknown) => value === true || value === 'true' || value === 't';

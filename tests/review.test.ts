@@ -35,11 +35,13 @@ test('只回填总收入时列出待核对项，下一轮不生成单品结果',
   assert.match(next.note, /不会从总额推断单品销量/);
 });
 
-test('数据版本：同一快照稳定，批次或订单变化就变', () => {
+test('数据版本：同一快照稳定，批次、订单或在途变化就变', () => {
   const snapshot = createDemoSnapshot();
   const a = computePlan(snapshot, 'balanced', 2000, 'base');
   const b = computePlan(snapshot, 'clearance', 1500, 'high', { bufferPct: 0.15 });
   assert.equal(a.dataVersion, b.dataVersion, '同一快照的数据版本不随杠杆变化');
   const changed = { ...snapshot, batches: snapshot.batches.map((batch, index) => index === 0 ? { ...batch, quantity: batch.quantity - 1 } : batch) };
   assert.notEqual(computePlan(changed).dataVersion, a.dataVersion);
+  const incomingChanged = { ...snapshot, incoming: snapshot.incoming.map((item, index) => index === 0 ? { ...item, quantity: item.quantity + 1 } : item) };
+  assert.notEqual(computePlan(incomingChanged).dataVersion, a.dataVersion, '在途变了数据版本也要变');
 });

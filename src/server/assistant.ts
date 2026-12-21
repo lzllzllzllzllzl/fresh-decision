@@ -14,7 +14,7 @@ import { salesHistory } from './receipts.js';
 import { importStatusLabels, importStatusOf, summarizeImports } from '../lib/receipts.js';
 
 const productSchema = z.object({ product: z.string().max(40).optional() });
-const planSchema = z.object({ budget: z.number().min(0).max(100000).optional(),demandLevel:z.enum(['low','base','high']).optional(),applyToDashboard:z.boolean().optional() });
+const planSchema = z.object({ budget: z.number().min(0).max(100000).optional(),demandLevel:z.enum(['low','base','high']).optional(),bufferPct:z.number().min(0).max(0.2).optional(),applyToDashboard:z.boolean().optional() });
 const choosePlanSchema = z.object({ budget: z.number().min(0).max(100000).optional(),demandLevel:z.enum(['low','base','high']).optional(),goal:z.string().max(200).optional(),applyToDashboard:z.boolean().optional() });
 const historySchema = z.object({ product: z.string().max(40).optional(), days: z.number().int().min(1).max(42).optional() });
 const forecastSchema = z.object({ product: z.string().max(40).optional(), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() });
@@ -46,7 +46,7 @@ const tools = [
   { name: 'get_sales_history', description: '查历史日销量和缺货标记。', properties: { product: { type: 'string' }, days: { type: 'integer', minimum: 1, maximum: 42 } } },
   { name: 'get_market_prices', description: '查当日市场参考价。', properties: { product: { type: 'string' } } },
   { name: 'forecast_demand', description: '查次日需求低/基准/高区间及样本量，包含确认订单。', properties: { product: { type: 'string' }, date: { type: 'string' } } },
-  { name: 'compare_daily_plans', description: '联合比较三种方案，返回今日批次价格、预计销售和次日补货量；一切金额数量以此为准。检验明日散客下降/上升可选low/high，确认订单不变。applyToDashboard=true仅在店主明确要求按新预算/需求情景重算时使用；假设比较设false，不改变卡片。', properties: { budget: { type: 'number', minimum: 0, maximum: 100000 },demandLevel:{type:'string',enum:['low','base','high']},applyToDashboard:{type:'boolean'} } },
+  { name: 'compare_daily_plans', description: '联合比较三种方案，返回今日批次价格、预计销售和次日补货量；一切金额数量以此为准。当前方案会默认使用页面当前明日缓冲，不传 bufferPct 即与卡片一致。检验明日散客下降/上升可选low/high，确认订单不变。applyToDashboard=true仅在店主明确要求按新预算/需求情景重算时使用；假设比较设false，不改变卡片。', properties: { budget: { type: 'number', minimum: 0, maximum: 100000 },demandLevel:{type:'string',enum:['low','base','high']},bufferPct:{type:'number',minimum:0,maximum:0.2,description:'明日缓冲比例 0–0.2，0.08 表示 8%；只在店主明确要求比较不同缓冲时传，省略则沿用页面当前缓冲'},applyToDashboard:{type:'boolean'} } },
   { name: 'get_execution_history', description: '查本会话实际采用过的方案和经营回填，含实际执行动作和外部因素记录。', properties: {} },
   { name: 'get_uploaded_sales', description: '查店主本会话保存的售货单与全天销售汇总，和系统预测分开。每条记录带 status：saved 只是录入记录、还没写入实际流水；written 已写入实际流水或当日总额；stale 写入过但已撤销、被覆盖或改过，需重新写入。汇总优先，不重复加售货单。单据可能只覆盖部分销售；无单品明细不能推断单品销量，重量单位不得当盒数。', properties: {} },
   { name: 'choose_daily_plan', description: 'AI 经营决策：引擎先算出 27 种做法（让价力度 × 明日缓冲 × 需求情景）的销售额、毛利、到期余货、采购额和缺货风险，由你在其中做取舍，返回选中的三个杠杆、理由、要观察的事和今天的执行动作。店主问“今天怎么卖、明天进多少、帮我定方案、该怎么定价”时调用；默认把选择应用到看板的两张决策卡，只想比较、不改看板时传 applyToDashboard=false。店主明确指定了做法（如“按优先去库存”）时不要调用，改用 compare_daily_plans。', properties: { budget: { type: 'number', minimum: 0, maximum: 100000 }, demandLevel: { type: 'string', enum: ['low','base','high'] }, goal: { type: 'string', description: '店主在对话里表达的目标，比如“这周想清库存”“明天少进点”；没有就不传' }, applyToDashboard: { type: 'boolean' } } },
@@ -60,7 +60,7 @@ const tools = [
 
 type ModelMessage = { role: string; content?: string | null; reasoning_content?: string; tool_calls?: { id: string; type: string; function: { name: string; arguments: string } }[]; tool_call_id?: string };
 export async function runAssistant(options: {
-  snapshot: Snapshot; messages: ChatMessage[]; sessionId: string; strategy: Strategy; budget: number; demandLevel?:DemandLevel; summary?: boolean;
+  snapshot: Snapshot; messages: ChatMessage[]; sessionId: string; strategy: Strategy; budget: number; demandLevel?:DemandLevel; bufferPct?: number; summary?: boolean;
 }): Promise<ChatResult & { plan?: DailyPlan; dashboard?: { headline: string; reason: string; watch: string } }> {
   const { snapshot, sessionId, strategy, budget } = options;
   const traces: ToolTrace[] = [];
@@ -135,7 +135,9 @@ ${options.summary ? '现在生成每日看板摘要：必须调用 compare_daily
             }
             case 'compare_daily_plans': {
               const a = planSchema.parse(args);
-              const plans = (['steady','balanced','clearance'] as const).map(s => computePlan(snapshot,s,a.budget ?? budget,a.demandLevel??options.demandLevel??'base'));
+              // 页面卡片用的是当前明日缓冲；工具不传 bufferPct 时也必须沿用，否则助手会报出和卡片不同的补货量。
+              const bufferPct = a.bufferPct ?? options.bufferPct;
+              const plans = (['steady','balanced','clearance'] as const).map(s => computePlan(snapshot,s,a.budget ?? budget,a.demandLevel??options.demandLevel??'base',bufferPct === undefined ? {} : { bufferPct }));
               if(a.applyToDashboard || ((a.budget??budget)===budget && (a.demandLevel??options.demandLevel??'base')===(options.demandLevel??'base')))selectedPlan = plans.find(p => p.strategy === strategy);
               result = {
                 fieldGuide:'selectedPlan 是当前方案，回答其价格、采购与指标只引用这一对象。estimatedSold=预计售出，remaining=预计剩余；只有 daysLeft=0 是今天到期。comparisons 仅用于描述其他做法，不能混作当前方案。',

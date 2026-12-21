@@ -13,7 +13,7 @@ const qualityOptions = ['fresh', 'good', 'aging', 'last-day'] as const;
 export default function RestockEntry({ sessionId, snapshot, onCommitted, onClose }: {
   sessionId: string;
   snapshot: Snapshot;
-  onCommitted: () => void;
+  onCommitted: (message?: string) => void;
   onClose: () => void;
 }) {
   const products = snapshot.products;
@@ -102,7 +102,7 @@ export default function RestockEntry({ sessionId, snapshot, onCommitted, onClose
     setError('');
     try {
       await writeUndo(lastAuditId, sessionId);
-      onCommitted();
+      onCommitted('已撤销刚才那笔补货录入，库存和在途恢复原样。');
       setPhase('form');
       setPreview(null);
       setLastAuditId(null);

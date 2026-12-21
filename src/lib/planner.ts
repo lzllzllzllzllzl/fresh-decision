@@ -6,7 +6,8 @@ const money = (value: number) => Math.round(value * 100) / 100;
 function dataVersionOf(snapshot: Snapshot): string {
   const batches = snapshot.batches.map(batch => `${batch.id}:${batch.quantity}:${batch.quality}:${batch.sellBy}`).join(',');
   const orders = snapshot.orders.map(order => `${order.productId}:${order.date}:${order.quantity}`).join(',');
-  const source = `${snapshot.store.date}|${batches}|${snapshot.sales.length}|${orders}`;
+  const incoming = snapshot.incoming.map(item => `${item.id}:${item.productId}:${item.date}:${item.quantity}`).join(',');
+  const source = `${snapshot.store.date}|${batches}|${snapshot.sales.length}|${orders}|${incoming}`;
   let hash = 2166136261;
   for (let index = 0; index < source.length; index++) { hash ^= source.charCodeAt(index); hash = Math.imul(hash, 16777619); }
   return `${snapshot.store.date}-b${snapshot.batches.length}-s${snapshot.sales.length}-o${snapshot.orders.length}-${(hash >>> 0).toString(36)}`;
