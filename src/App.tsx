@@ -29,6 +29,11 @@ const storeDateLabel = (date: string) => {
   const weekday = weekdayNames[new Date(`${date}T00:00:00Z`).getUTCDay()];
   return `${year} 年 ${month} 月 ${day} 日 · ${weekday}`;
 };
+// 右上角挂的是真实日历日：按上海时区取当天，不能用库里可能停在昨天的模拟营业日。
+const shanghaiTodayKey = (now: Date = new Date()) => new Intl.DateTimeFormat('sv-SE', {
+  timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit',
+}).format(now);
+const todayLabel = (now: Date = new Date()) => storeDateLabel(shanghaiTodayKey(now));
 const lastDayBlueberry = (plan: DailyPlan) => plan.pricing.find(row => row.productId === 'blueberry' && row.daysLeft === 0);
 const strategyNames: Record<Strategy,string> = {steady:'少让价',balanced:'平衡经营',clearance:'优先去库存'};
 const scenarios: { id:Scenario; label:string; detail:string }[] = [
@@ -59,6 +64,14 @@ export default function App() {
   const [loaded,setLoaded] = useState(false);
   // 上次成功读取快照的时间：库存查询失败时，页面要能说清展示的是哪一次快照。
   const [loadedAt,setLoadedAt] = useState<string|null>(null);
+  // 右上角真实日期：每分钟校对一次，并在切回标签页时刷新，保证跨午夜后自动翻到新的一天。
+  const [todayText,setTodayText] = useState(() => todayLabel());
+  useEffect(() => {
+    const update = () => setTodayText(todayLabel());
+    const timer = window.setInterval(update, 30_000);
+    document.addEventListener('visibilitychange', update);
+    return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', update); };
+  }, []);
   const [loading,setLoading] = useState(true);
   const [scenario,setScenario] = useState<Scenario>('base');
   const [strategy,setStrategy] = useState<Strategy>('balanced');
@@ -233,7 +246,7 @@ export default function App() {
       <div className="sidebar-bottom"><button onClick={()=>setShowSettings(true)}><Settings2 size={17}/>经营约束</button><a href={`${import.meta.env.BASE_URL}framework/framework.html`} target="_blank" rel="noreferrer"><CircleHelp size={17}/>产品说明<ArrowRight size={14}/></a><div className="demo-label"><span/>Neon 数据库 · 实时同步</div></div>
     </aside>
     <div className="workspace">
-      <header className="topbar"><div><span className="breadcrumb">青禾水果店</span><ChevronRight size={13}/><span>{tabTitle}</span></div><div className="date-status"><span className={`status-dot ${snapshot.source==='neon'?'':'offline'}`}/>{loading?'读取数据…':snapshot.source==='neon'?'Neon 数据库已连接':'数据库未连接'}<span className="top-date">{storeDateLabel(snapshot.store.date)}</span></div></header>
+      <header className="topbar"><div><span className="breadcrumb">青禾水果店</span><ChevronRight size={13}/><span>{tabTitle}</span></div><div className="date-status"><span className={`status-dot ${snapshot.source==='neon'?'':'offline'}`}/>{loading?'读取数据…':snapshot.source==='neon'?'Neon 数据库已连接':'数据库未连接'}<span className="top-date" title="按上海时区显示的当天日期">{todayText}</span></div></header>
       <main className="main-grid">
         <div className="main-column">
           <div className="page-title"><div><div className="eyebrow">QINGHE FRUIT MARKET <span>实时经营数据</span></div><h1>{tabTitle}<span className="title-period">.</span></h1><p>{tab==='today'?'看清每一批水果，安排今天的售价和明天的进货。':tab==='chain'?'选品、投放、获客、客服、交易、库存，一条链路六个节点。':tab==='data'?'实时查看 Neon 底表；选品、投放、客群、客服四张配置表可以在这里改，先预览再确认写入。':tab==='inventory'?'按批次看数量、品质与剩余可售时间。':tab==='sales'?'上传售货单或销售汇总，核对后保存，再预览并写入实际流水；保存只是录入记录，不影响预测。':'记录当前会话采用的方案，用实际经营结果复盘。'}</p></div>{tab!=='history'&&<button className="quiet-button" onClick={()=>setShowSettings(true)}><Settings2 size={15}/>预算 ¥{budget.toLocaleString()}</button>}</div>
