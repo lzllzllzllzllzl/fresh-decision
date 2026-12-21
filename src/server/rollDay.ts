@@ -23,6 +23,22 @@ export const STORE_ID = 'demo-fruit-shop';
 // 事务级咨询锁：同一时刻只允许一个滚动写事务，避免并发首请求交错改写。
 const ROLL_LOCK_KEY = 20261221;
 
+let restockColumnsReady: Promise<unknown> | undefined;
+
+/**
+ * 批次与在途表要区分“种子行”和“店主录入行”：加一列 source，默认 seed。
+ * 只在首次调用时执行两次幂等 ALTER；失败时清掉缓存，下次重试。
+ */
+export async function ensureRestockColumns(sql: SqlClient) {
+  if (!restockColumnsReady) {
+    restockColumnsReady = sql.transaction([
+      sql.query("ALTER TABLE batches ADD COLUMN IF NOT EXISTS source text NOT NULL DEFAULT 'seed'"),
+      sql.query("ALTER TABLE incoming_shipments ADD COLUMN IF NOT EXISTS source text NOT NULL DEFAULT 'seed'"),
+    ]).catch(error => { restockColumnsReady = undefined; throw error; });
+  }
+  await restockColumnsReady;
+}
+
 /** 上海时区的当前营业日，格式 YYYY-MM-DD。调用时实时计算，兼容跨午夜仍存活的实例。 */
 export function shanghaiToday(now: Date = new Date()): string {
   return new Intl.DateTimeFormat('sv-SE', {
@@ -126,11 +142,12 @@ export async function ensureCurrentDay(sql: SqlClient): Promise<DayRollResult> {
   if (current >= today) return { rolled: false, today, from: current };
 
   // 确认过期后再读四张种子表；偏移以流水最新日期为锚，保证并发/重复执行幂等。
+  // 批次和在途只取 source='seed' 的种子行：店主补录的批次与在途保留在真实日期，不跟着平移。
   const [batchRows, salesRows, priceRows, incomingRows] = await sql.transaction([
-    sql.query('SELECT id, product_id, arrived_on, sell_by, quantity, cost, quality FROM batches ORDER BY id'),
+    sql.query("SELECT id, product_id, arrived_on, sell_by, quantity, cost, quality FROM batches WHERE source='seed' ORDER BY id"),
     sql.query('SELECT product_id, sale_date, quantity, price, stockout FROM daily_sales ORDER BY product_id, sale_date'),
     sql.query('SELECT product_id, price_date, reference_price FROM market_prices ORDER BY product_id, price_date'),
-    sql.query('SELECT id, product_id, arrival_date, quantity, cost FROM incoming_shipments ORDER BY id'),
+    sql.query("SELECT id, product_id, arrival_date, quantity, cost FROM incoming_shipments WHERE source='seed' ORDER BY id"),
   ]);
   const delta = rollOffset(salesRows as Row[], current, today);
   if (delta <= 0) {
@@ -146,12 +163,13 @@ export async function ensureCurrentDay(sql: SqlClient): Promise<DayRollResult> {
   }, delta);
 
   // 单事务：加锁 → 清空会随日期平移的种子表 → 写回平移后的行 → 推进营业日。
+  // 只删种子行；店主自己录入的补货在途与到货批次不能被跨天滚动清掉。
   const queries = [
     sql.query('SELECT pg_advisory_xact_lock($1)', [ROLL_LOCK_KEY]),
-    sql.query('DELETE FROM incoming_shipments'),
+    sql.query("DELETE FROM incoming_shipments WHERE source='seed'"),
     sql.query('DELETE FROM market_prices'),
     sql.query('DELETE FROM daily_sales'),
-    sql.query('DELETE FROM batches'),
+    sql.query("DELETE FROM batches WHERE source='seed'"),
     sql.query('UPDATE stores SET simulation_date = $2 WHERE id = $1', [STORE_ID, today]),
     ...seed.batches.map(b => sql.query(
       'INSERT INTO batches (id, product_id, arrived_on, sell_by, quantity, cost, quality) VALUES ($1,$2,$3,$4,$5,$6,$7)',

@@ -1,4 +1,4 @@
-export type WriteKind = 'sales.upsert' | 'day_total.upsert' | 'config.upsert' | 'config.insert';
+export type WriteKind = 'sales.upsert' | 'day_total.upsert' | 'config.upsert' | 'config.insert' | 'shipment.insert' | 'batch.insert';
 
 export interface SalesRowInput {
   productId: string;

@@ -3,11 +3,13 @@ import { z } from 'zod';
 import { database } from './db.js';
 import { existingColumns } from './tables.js';
 import { importFullyWritten } from './receipts.js';
-import { configFieldLabel, summarizeWrite, validateCandidateUnits, validateConfigChanges, validateConfigInsert } from '../lib/writeLogic.js';
+import { configFieldLabel, qualityLabels, summarizeWrite, validateCandidateUnits, validateConfigChanges, validateConfigInsert, writeProductNames } from '../lib/writeLogic.js';
 import type { WriteDiffRow, WriteKind, WritePreview } from '../lib/writeTypes.js';
+import { ensureRestockColumns } from './rollDay.js';
 
 const sessionSchema = z.string().uuid();
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const productIdSchema = z.enum(['blueberry', 'cherry', 'tomato']);
 const salesRowSchema = z.object({
   productId: z.enum(['blueberry', 'cherry', 'tomato']),
   quantity: z.number().positive().max(10000),
@@ -37,19 +39,40 @@ const configInsertSchema = z.object({
   id: z.string().min(1).max(40),
   values: z.record(z.string(), z.unknown()),
 });
+const shipmentInsertSchema = z.object({
+  productId: productIdSchema,
+  arrivalDate: dateSchema,
+  quantity: z.number().int().positive().max(10000),
+  cost: z.number().min(0).max(100000),
+  note: z.string().max(300).optional(),
+});
+const batchInsertSchema = z.object({
+  productId: productIdSchema,
+  arrivedOn: dateSchema,
+  sellBy: dateSchema,
+  quantity: z.number().int().positive().max(10000),
+  cost: z.number().min(0).max(100000),
+  quality: z.enum(['fresh', 'good', 'aging', 'last-day']),
+  note: z.string().max(300).optional(),
+});
 export const writePreviewSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('sales.upsert'), sessionId: sessionSchema, payload: salesSchema }),
   z.object({ kind: z.literal('day_total.upsert'), sessionId: sessionSchema, payload: dayTotalSchema }),
   z.object({ kind: z.literal('config.upsert'), sessionId: sessionSchema, payload: configSchema }),
   z.object({ kind: z.literal('config.insert'), sessionId: sessionSchema, payload: configInsertSchema }),
+  z.object({ kind: z.literal('shipment.insert'), sessionId: sessionSchema, payload: shipmentInsertSchema }),
+  z.object({ kind: z.literal('batch.insert'), sessionId: sessionSchema, payload: batchInsertSchema }),
 ]);
 export const writeCommitSchema = z.object({ previewId: z.string().uuid(), sessionId: sessionSchema });
 export const writeUndoSchema = z.object({ auditId: z.string().uuid(), sessionId: sessionSchema });
 
-const productNames: Record<string, string> = { blueberry: '蓝莓', cherry: '车厘子', tomato: '小番茄' };
+const productNames = writeProductNames;
+const BATCH_PREFIX: Record<string, string> = { blueberry: 'BL', cherry: 'CH', tomato: 'TM' };
+const mmdd = (date: string) => date.slice(5).replace('-', '');
 
 export async function previewWrite(input: z.infer<typeof writePreviewSchema>): Promise<WritePreview> {
   const sql = database();
+  await ensureRestockColumns(sql);
   const rows: WriteDiffRow[] = [];
   const warnings: string[] = [];
   // 同一份销售录入已经全部写入、之后也没有改过时，不再生成写入预览，避免重复写入。
@@ -78,6 +101,34 @@ export async function previewWrite(input: z.infer<typeof writePreviewSchema>): P
     const payload = input.payload;
     const current = (await sql.query('SELECT total_amount FROM sales_day_totals WHERE sale_date=$1', [payload.date]))[0];
     rows.push({ key: payload.date, label: `${payload.date} 当日总额`, before: current ? Number(current.total_amount) : null, after: payload.totalAmount });
+  } else if (input.kind === 'shipment.insert') {
+    const payload = input.payload;
+    const storeDate = String((await sql.query('SELECT simulation_date FROM stores WHERE id=$1', ['demo-fruit-shop']))[0]?.simulation_date ?? '');
+    const existing = await sql.query('SELECT COALESCE(SUM(quantity),0)::int AS n FROM incoming_shipments WHERE product_id=$1 AND arrival_date=$2', [payload.productId, payload.arrivalDate]);
+    const already = Number(existing[0]?.n ?? 0);
+    rows.push({
+      key: `shipment|${payload.productId}|${payload.arrivalDate}`,
+      label: `${productNames[payload.productId]} · ${payload.arrivalDate} 在途`,
+      before: already ? `${already} 盒` : null,
+      after: `${already + payload.quantity} 盒（新增 ${payload.quantity} 盒，成本 ¥${payload.cost.toFixed(2)}/盒）`,
+    });
+    if (storeDate && payload.arrivalDate < storeDate) warnings.push('到货日早于营业日：在途只扣明日到货，这笔不会计入明日补货，建议直接录成到货批次。');
+    else if (storeDate && payload.arrivalDate === storeDate) warnings.push('到货日就是今天：明日补货只扣明天到货的在途，今天到的货请录成到货批次。');
+    if (already) warnings.push(`同日同商品已有在途 ${already} 盒，本次为新增一笔，不会覆盖。`);
+    warnings.push('确认后在途数量会从次日补货建议里扣除，避免重复进货。');
+  } else if (input.kind === 'batch.insert') {
+    const payload = input.payload;
+    if (payload.sellBy < payload.arrivedOn) throw new Error('可售截止日不能早于到货日');
+    const storeDate = String((await sql.query('SELECT simulation_date FROM stores WHERE id=$1', ['demo-fruit-shop']))[0]?.simulation_date ?? '');
+    rows.push({
+      key: `batch|${payload.productId}|${payload.arrivedOn}`,
+      label: `${productNames[payload.productId]} · ${payload.arrivedOn} 到货新批次`,
+      before: null,
+      after: `${payload.quantity} 盒 · 成本 ¥${payload.cost.toFixed(2)}/盒 · 可售至 ${payload.sellBy} · ${qualityLabels[payload.quality]}`,
+    });
+    if (storeDate && payload.arrivedOn > storeDate) warnings.push('到货日晚于营业日：到货当天才会进入今日定价。');
+    if (storeDate && payload.sellBy < storeDate) warnings.push('可售截止日早于营业日：这批不会进入今日定价。');
+    warnings.push('确认后生成新批次，进入今日定价卡和批次库存。');
   } else if (input.kind === 'config.insert') {
     const payload = input.payload;
     const { values, errors } = validateConfigInsert(payload.table, payload.id, payload.values);
@@ -122,6 +173,7 @@ export async function previewWrite(input: z.infer<typeof writePreviewSchema>): P
 
 export async function commitWrite(input: { previewId: string; sessionId: string }) {
   const sql = database();
+  await ensureRestockColumns(sql);
   const preview = (await sql.query('SELECT * FROM write_previews WHERE id=$1', [input.previewId]))[0] as Record<string, unknown> | undefined;
   if (!preview) throw new Error('预览不存在或已过期');
   if (preview.session_id !== input.sessionId) throw new Error('预览不属于当前会话');
@@ -166,6 +218,38 @@ export async function commitWrite(input: { previewId: string; sessionId: string 
       `INSERT INTO write_audit (id, session_id, source, kind, table_name, record_id, before, after)
        VALUES ($1,$2,$3,'day_total.upsert','sales_day_totals',$4,$5::jsonb,$6::jsonb)`,
       [auditId, input.sessionId, String(payload.source ?? 'manual'), String(payload.date), JSON.stringify(diff[0]?.before ?? null), JSON.stringify({ totalAmount: payload.totalAmount })],
+    ));
+  } else if (kind === 'shipment.insert') {
+    const productId = String(payload.productId);
+    const arrivalDate = String(payload.arrivalDate);
+    const id = `IN-${BATCH_PREFIX[productId] ?? 'XX'}-${mmdd(arrivalDate)}-${randomUUID().slice(0, 4).toUpperCase()}`;
+    const auditId = randomUUID();
+    auditIds.push(auditId);
+    queries.push(sql.query(
+      `INSERT INTO incoming_shipments (id, product_id, arrival_date, quantity, cost, source) VALUES ($1,$2,$3,$4,$5,'restock')
+       RETURNING id`,
+      [id, productId, arrivalDate, payload.quantity, payload.cost],
+    ));
+    queries.push(sql.query(
+      `INSERT INTO write_audit (id, session_id, source, kind, table_name, record_id, before, after)
+       VALUES ($1,$2,'manual','shipment.insert','incoming_shipments',$3,'null'::jsonb,$4::jsonb)`,
+      [auditId, input.sessionId, id, JSON.stringify({ productId, arrivalDate, quantity: payload.quantity, cost: payload.cost })],
+    ));
+  } else if (kind === 'batch.insert') {
+    const productId = String(payload.productId);
+    const arrivedOn = String(payload.arrivedOn);
+    const id = `${BATCH_PREFIX[productId] ?? 'XX'}-${mmdd(arrivedOn)}-${randomUUID().slice(0, 4).toUpperCase()}`;
+    const auditId = randomUUID();
+    auditIds.push(auditId);
+    queries.push(sql.query(
+      `INSERT INTO batches (id, product_id, arrived_on, sell_by, quantity, cost, quality, source) VALUES ($1,$2,$3,$4,$5,$6,$7,'restock')
+       RETURNING id`,
+      [id, productId, arrivedOn, payload.sellBy, payload.quantity, payload.cost, payload.quality],
+    ));
+    queries.push(sql.query(
+      `INSERT INTO write_audit (id, session_id, source, kind, table_name, record_id, before, after)
+       VALUES ($1,$2,'manual','batch.insert','batches',$3,'null'::jsonb,$4::jsonb)`,
+      [auditId, input.sessionId, id, JSON.stringify({ productId, arrivedOn, sellBy: payload.sellBy, quantity: payload.quantity, cost: payload.cost, quality: payload.quality })],
     ));
   } else if (kind === 'config.insert') {
     const table = String(payload.table);
@@ -248,7 +332,18 @@ export async function undoWrite(input: { auditId: string; sessionId: string }) {
     );
     return { ok: true };
   }
-  if (audit.kind !== 'sales.upsert') throw new Error('当前只支持撤销销售流水和当日总额');
+  if (audit.kind === 'shipment.insert' || audit.kind === 'batch.insert') {
+    const table = audit.kind === 'shipment.insert' ? 'incoming_shipments' : 'batches';
+    const recordId = String(audit.record_id ?? '');
+    await sql.query(`DELETE FROM "${table}" WHERE id=$1`, [recordId]);
+    await sql.query(
+      `INSERT INTO write_audit (id, session_id, source, kind, table_name, record_id, before, after)
+       VALUES ($1,$2,'undo',$3,$4,$5,$6::jsonb,'null'::jsonb)`,
+      [randomUUID(), input.sessionId, audit.kind, table, recordId, JSON.stringify(audit.after ?? null)],
+    );
+    return { ok: true };
+  }
+  if (audit.kind !== 'sales.upsert') throw new Error('当前只支持撤销销售流水、当日总额和本次补货录入');
   const before = audit.before as { quantity?: number; price?: number; source?: string } | null;
   const [productId, saleDate] = String(audit.record_id ?? '').split('|');
   if (!productId || !saleDate) throw new Error('审计记录缺少商品或日期');

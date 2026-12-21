@@ -92,6 +92,9 @@ test('营业日停在过去时执行平移写事务，并把 stores 推进到今
   const batchInsert = writeQueries.find(q => q.sql.includes('INSERT INTO batches'));
   assert.ok(batchInsert, '应写回平移后的批次');
   assert.equal(batchInsert?.params[3], shanghaiToday(), 'sell_by 应平移到今天');
+  // 只删种子行：店主补录的批次和在途留在真实日期，不能被跨天滚动清掉。
+  assert.ok(writeQueries.find(q => q.sql.startsWith('DELETE FROM batches') && q.sql.includes("source='seed'")));
+  assert.ok(writeQueries.find(q => q.sql.startsWith('DELETE FROM incoming_shipments') && q.sql.includes("source='seed'")));
 });
 
 test('营业日已是今天时不执行写事务', async () => {

@@ -110,6 +110,8 @@ test('diff 值和写入摘要显示成店主能读的话', () => {
   assert.equal(summarizeWrite('day_total.upsert', { date: '2026-12-19', totalAmount: 2100 }), '写入 2026-12-19 当日总额 ¥2100');
   assert.equal(summarizeWrite('config.insert', { table: 'customer_segments', id: 'family' }), '新增 客群 / family');
   assert.equal(summarizeWrite('config.upsert', { table: 'service_policies', id: 'bad-fruit' }), '修改 客服政策 / bad-fruit');
+  assert.equal(summarizeWrite('shipment.insert', { productId: 'blueberry', arrivalDate: '2026-12-22', quantity: 12 }), '登记在途订货：蓝莓 12 盒（2026-12-22 到货）');
+  assert.equal(summarizeWrite('batch.insert', { productId: 'cherry', arrivedOn: '2026-12-21', quantity: 20 }), '录入到货批次：车厘子 20 盒（2026-12-21 到货）');
 });
 
 test('模型不可用时，规则只把“商品 + 盒数”整理成提案；说不清的句子不提议', () => {

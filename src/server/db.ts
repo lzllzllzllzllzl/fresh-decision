@@ -3,7 +3,7 @@ import { applyScenario, createDemoSnapshot } from '../lib/demo.js';
 import type { ChainConfig, LossRisk } from '../lib/chain.js';
 import { mergeSales, type ActualSale } from '../lib/writeLogic.js';
 import type { ActionRecord, Scenario, Snapshot } from '../lib/types.js';
-import { ensureCurrentDay } from './rollDay.js';
+import { ensureCurrentDay, ensureRestockColumns } from './rollDay.js';
 
 export function database() {
   if (!process.env.DATABASE_URL) throw new Error('数据库未配置');
@@ -13,6 +13,8 @@ export function database() {
 export async function readSnapshot(scenario: Scenario): Promise<Snapshot> {
   const sql = database();
   // 每天首次读取时把营业日自愈到上海当天；滚动失败不阻断读取，沿用当前营业日并由下次请求重试。
+  // 先确保批次/在途表有 source 列，滚动才能只动种子行、保留店主补录的补货。
+  try { await ensureRestockColumns(sql); } catch (error) { console.error('[restock] 补货字段检查失败：', error); }
   try {
     const roll = await ensureCurrentDay(sql);
     if (roll.rolled) console.info(`[roll-day] 营业日 ${roll.from} -> ${roll.today}`);

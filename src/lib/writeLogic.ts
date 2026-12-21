@@ -12,6 +12,13 @@ export interface ActualSale {
 
 const money = (value: number) => Math.round(value * 100) / 100;
 
+export const writeProductNames: Record<string, string> = { blueberry: '蓝莓', cherry: '车厘子', tomato: '小番茄' };
+
+/** 三个在售品类的默认货架期（天）：到货批次的默认可售截止日按它推算，仍可手动改。 */
+export const productShelfLifeDays: Record<string, number> = { blueberry: 4, cherry: 6, tomato: 5 };
+
+export const qualityLabels: Record<string, string> = { fresh: '新鲜', good: '良好', aging: '货龄较长', 'last-day': '最后可售日' };
+
 /** 把售货单明细映射成实际流水行；没有关联商品、单位不是盒或缺少单价的行会被跳过。 */
 export function buildSalesRows(document: ReceiptDocument, fallbackDate: string) {
   const rows: SalesRowInput[] = [];
@@ -229,6 +236,14 @@ export function summarizeWrite(kind: string, payload: Record<string, unknown>) {
   }
   if (kind === 'config.insert') {
     return `新增 ${configTableLabels[String(payload.table)] ?? String(payload.table ?? '')} / ${String(payload.id ?? '')}`;
+  }
+  if (kind === 'shipment.insert') {
+    const name = writeProductNames[String(payload.productId)] ?? String(payload.productId ?? '');
+    return `登记在途订货：${name} ${String(payload.quantity ?? '')} 盒（${String(payload.arrivalDate ?? '')} 到货）`;
+  }
+  if (kind === 'batch.insert') {
+    const name = writeProductNames[String(payload.productId)] ?? String(payload.productId ?? '');
+    return `录入到货批次：${name} ${String(payload.quantity ?? '')} 盒（${String(payload.arrivedOn ?? '')} 到货）`;
   }
   return kind;
 }

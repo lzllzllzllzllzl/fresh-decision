@@ -5,7 +5,7 @@ import { offsetDate } from '../lib/demo.js';
 import type { ChatMessage, ChatResult, DailyPlan, DemandLevel, Snapshot, Strategy, ToolTrace } from '../lib/types.js';
 import type { WriteProposal } from '../lib/writeTypes.js';
 import type { DecisionResult } from '../lib/types.js';
-import { parseSalesStatement } from '../lib/writeLogic.js';
+import { parseSalesStatement, productShelfLifeDays, summarizeWrite } from '../lib/writeLogic.js';
 import { generateCandidates, leverSummary } from '../lib/decision.js';
 import { decideDailyPlan } from './decision.js';
 import { answerService, planPromotion, recommendAssortment, staticChainConfig, suggestAcquisition, type ChainConfig } from '../lib/chain.js';
@@ -31,6 +31,16 @@ const proposeSalesSchema = z.object({
   })).min(1).max(20),
   note: z.string().max(200).optional(),
 });
+const proposeRestockSchema = z.object({
+  entryType: z.enum(['shipment', 'batch']),
+  product: z.string().min(1).max(20),
+  quantity: z.number().int().positive().max(10000),
+  cost: z.number().min(0).max(100000).optional(),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  sellBy: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  quality: z.enum(['fresh', 'good', 'aging', 'last-day']).optional(),
+  note: z.string().max(200).optional(),
+});
 const tools = [
   { name: 'get_inventory', description: '查询按批次库存、货龄和可售截止日。', properties: { product: { type: 'string', description: '商品中文名或 ID，可省略查询全部' } } },
   { name: 'get_sales_history', description: '查历史日销量和缺货标记。', properties: { product: { type: 'string' }, days: { type: 'integer', minimum: 1, maximum: 42 } } },
@@ -45,6 +55,7 @@ const tools = [
   { name: 'suggest_acquisition', description: '获客：按 42 天日销量找出历史销量较高的日子，给新客、回流客、团购客、家庭客的动作与预估效果，并标明每个动作和投放卡是不是同一场活动；没有客户级数据，结果是估算。', properties: { segment: { type: 'string', enum: ['new','returning','group','family'] } } },
   { name: 'answer_service', description: '客服：按门店政策回答退换、坏果赔付、储存、配送、团购、会员问题；返回政策原文与赔付上限，涉及食品安全必须升级店主。', properties: { question: { type: 'string' }, category: { type: 'string' } } },
   { name: 'propose_sales_entry', description: '把店主描述的销售记录整理成写入提案；只生成提案，不直接写数据库，必须店主在页面上确认后才提交。', properties: { date: { type: 'string', description: 'YYYY-MM-DD，省略则用营业日' }, rows: { type: 'array', items: { type: 'object', properties: { product: { type: 'string' }, quantity: { type: 'number' }, price: { type: 'number' } }, required: ['product', 'quantity'] } }, note: { type: 'string' } } },
+  { name: 'propose_restock_entry', description: '把店主说的补货记录整理成写入提案：货还没到（订货/在途）用 entryType=shipment，记入在途到货，次日补货会扣掉；货已到店要进库存用 entryType=batch，生成新批次进入今日定价。只生成提案，店主确认后才写数据库。', properties: { entryType: { type: 'string', enum: ['shipment', 'batch'], description: 'shipment=还没到货的在途订货；batch=已到货、要进库存的批次' }, product: { type: 'string', description: '商品中文名或 ID' }, quantity: { type: 'number', description: '盒数' }, cost: { type: 'number', description: '每盒采购成本（元），省略按商品采购价' }, date: { type: 'string', description: 'YYYY-MM-DD：shipment 是到货日（默认明天），batch 是到货日（默认今天）' }, sellBy: { type: 'string', description: '仅 batch：可售截止日 YYYY-MM-DD，省略按货架期推算' }, quality: { type: 'string', enum: ['fresh', 'good', 'aging', 'last-day'], description: '仅 batch：品质，默认 fresh' }, note: { type: 'string' } } },
 ].map(t => ({ type: 'function', function: { name: t.name, description: t.description, parameters: { type: 'object', properties: t.properties, additionalProperties: false } } }));
 
 type ModelMessage = { role: string; content?: string | null; reasoning_content?: string; tool_calls?: { id: string; type: string; function: { name: string; arguments: string } }[]; tool_call_id?: string };
@@ -68,6 +79,7 @@ export async function runAssistant(options: {
 全链路问题路由：选品、新品、进什么品类，调用 recommend_assortment；投放、推广、广告，调用 plan_promotion；获客、客流、拉新，调用 suggest_acquisition；客服、售后、退换、赔付，调用 answer_service。这四类数字只引用工具结果并说明是估算；投放要写清用的是哪种口径（收入÷投放费、毛利÷投放费、净收益÷投放费是三个数），零售单和团购大单的收入分开说、不相加，获客动作没有计入投放卡、同一场活动两处数字一致也不要相加。不自动投放、不承诺退款，涉及食品安全升级店主。定价补货仍必须调用 compare_daily_plans。
 拿主意的问题走 AI 经营决策：店主问“今天怎么卖、明天进多少、帮我定方案、该怎么定价”时，调用 choose_daily_plan，由它在引擎算出的 27 种做法里做取舍；它默认会把选中的让价力度、明日缓冲和需求情景应用到看板的两张决策卡。回答时说明它选了什么、为什么（引用它给的数字）、要观察什么，不要替它另选一套。店主只想比较、不想改看板时传 applyToDashboard=false。店主在对话里表达过目标（清库存、少进货、保毛利等）时通过 goal 传入。店主明确说了做法时不要调用它，改用 compare_daily_plans。
 写入必须先提议：如果店主想记录销售、库存、订单或修改配置，调用 propose_sales_entry 等工具生成结构化提案；提案只包含要写入的内容，不直接写数据库，必须由店主在页面上确认后才提交。没有确认前不要声称已经保存。
+补货也有写入工具：店主说“补了/进了/到货了 20 盒蓝莓”“明天订了 10 盒”这类补货记录时，调用 propose_restock_entry。货还没到（订货、在途）用 entryType=shipment，记入在途到货，次日补货会自动扣掉；货已到店要进库存用 entryType=batch，生成新批次进入今日定价，品质默认 fresh，可售截止日省略时按货架期推算，成本省略时按商品采购价。不要再回答“没有补货/库存写入工具”；页面“批次库存”顶部也有同样的补货录入入口。
 如果问题涉及上传销售单、今天实际销售额或识别结果，先调用 get_uploaded_sales。这些是店主确认的销售录入记录，以每条的 status 为准：只有 written 的记录已经写入实际流水或当日总额，saved 只是录入记录、还没被预测和数据底表使用，stale 需要重新写入；不要把未入账的金额说成已经生效。库存与历史预测为系统估算；只有单张单据时金额可能未覆盖全天，不能把它当全天结果。只录入总额不能拆出商品销量；斤、公斤等单位不能当盒。上传记录不会自动扣减上午批次库存，也不会覆盖历史销量，请明确缺口；可在明确新的需求假设后调用方案工具对比。
 每次实质经营建议先调用有关工具；给定价或补货建议必须调用 compare_daily_plans。不得自行推导新的采购数量或用需求减余货的心算代替工具；要考察散客减少或增加，调用 compare_daily_plans 并指定 demandLevel=low/high，引用其数量。店主明确要求按低情景/新预算重算时 applyToDashboard=true；只做假设比较时 applyToDashboard=false。若只是回填当天雨情，先说明这不证明明天仍下雨，保留当前需求情景并询问是否考察低情景。收入变化与天气同日出现不证明因果，不能称天气为“主因”，只能说“可能有关，需要更多数据”。历史记录中的采购量是上次动作；当前建议必须按本轮快照重算，尤其要区分新增订单后的数量。回答约200字以内，先结论再证据和动作。工具不能执行采购或自动改价，只有店主确认才能记录采用的方案。
 ${options.summary ? '现在生成每日看板摘要：必须调用 compare_daily_plans；最终只返回JSON对象 {"headline":"20字内今天先处理什么","reason":"100字内具体价格与明日补货解释","watch":"60字内不确定性或应观察的事"}，不含markdown。' : ''}`;
@@ -189,6 +201,27 @@ ${options.summary ? '现在生成每日看板摘要：必须调用 compare_daily
                 summary: `写入 ${rows.length} 条实际销售流水（${date}）`,
                 warnings: ['这是写入提案，确认后才会保存。'],
               };
+              proposals.push(proposal);
+              result = { proposal };
+              break;
+            }
+            case 'propose_restock_entry': {
+              const a = proposeRestockSchema.parse(args);
+              const product = snapshot.products.find(p => p.id === a.product || p.name.includes(a.product));
+              if (!product) throw new Error(`未找到商品：${a.product}`);
+              const cost = a.cost ?? product.purchasePrice;
+              let proposal: WriteProposal;
+              if (a.entryType === 'shipment') {
+                const arrivalDate = a.date || offsetDate(snapshot.store.date, 1);
+                const payload = { productId: product.id, arrivalDate, quantity: a.quantity, cost, ...(a.note ? { note: a.note } : {}) };
+                proposal = { id: call.id, kind: 'shipment.insert', payload, summary: summarizeWrite('shipment.insert', payload), warnings: ['这是写入提案，确认后才会保存。'] };
+              } else {
+                const arrivedOn = a.date || snapshot.store.date;
+                const sellBy = a.sellBy || offsetDate(arrivedOn, productShelfLifeDays[product.id] ?? 4);
+                if (sellBy < arrivedOn) throw new Error('可售截止日不能早于到货日');
+                const payload = { productId: product.id, arrivedOn, sellBy, quantity: a.quantity, cost, quality: a.quality ?? 'fresh', ...(a.note ? { note: a.note } : {}) };
+                proposal = { id: call.id, kind: 'batch.insert', payload, summary: summarizeWrite('batch.insert', payload), warnings: ['这是写入提案，确认后才会保存。'] };
+              }
               proposals.push(proposal);
               result = { proposal };
               break;

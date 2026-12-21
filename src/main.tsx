@@ -10,4 +10,5 @@ import './data.css';
 import './write.css';
 import './stock.css';
 import './decision.css';
+import './restock.css';
 createRoot(document.getElementById('root')!).render(<React.StrictMode><App /></React.StrictMode>);

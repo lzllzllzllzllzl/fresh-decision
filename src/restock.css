@@ -1,0 +1,30 @@
+/* 补货录入：批次库存页顶部入口与录入弹窗。 */
+.restock-banner { display: flex; align-items: center; gap: 13px; margin-bottom: 18px; padding: 14px 16px; background: #eef2e3; border: 1px solid #c9d6b6; border-left: 4px solid #2f4a35; border-radius: 8px; box-shadow: 0 3px 0 rgba(152, 114, 65, .08); }
+.restock-banner-icon { width: 38px; height: 38px; flex-shrink: 0; display: grid; place-items: center; background: #e1ead5; color: #3f5c3a; border-radius: 8px; }
+.restock-banner > div { min-width: 0; }
+.restock-banner h2 { font-family: "Songti SC", "Noto Serif SC", serif; font-size: 16px; font-weight: 600; color: #243e2d; margin: 0 0 4px; }
+.restock-banner p { font-size: 10.5px; line-height: 1.75; color: #5f7155; margin: 0; }
+.restock-banner .primary-button { margin-left: auto; flex-shrink: 0; white-space: nowrap; }
+
+.restock-modal { width: min(660px, 100%); position: relative; }
+.restock-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 12px 0 4px; }
+.restock-tabs button { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; text-align: left; padding: 10px 12px; border: 1px solid #d9d2c1; border-radius: 6px; background: #fffdf6; color: #5f7155; cursor: pointer; transition: border-color .2s, background .2s; }
+.restock-tabs button strong { font-size: 12px; color: #2f4a35; }
+.restock-tabs button small { font-size: 9.5px; line-height: 1.6; color: #8a9182; }
+.restock-tabs button.active { background: #eef2e3; border-color: #2f4a35; box-shadow: inset 0 0 0 1px #2f4a35; }
+.restock-tabs button.active small { color: #5f7155; }
+.restock-grid { margin-top: 10px; }
+.restock-hint { font-size: 8.5px; color: #8a9182; line-height: 1.5; }
+.restock-existing { margin: 8px 0 0; font-size: 10px; line-height: 1.7; color: #6f7a65; background: #f7f3e8; border: 1px dashed #ddd2bb; border-radius: 4px; padding: 7px 9px; }
+.restock-notice { margin: 9px 0 0; font-size: 10.5px; color: #4d6348; background: #eef4e6; border: 1px solid #dbe3cd; border-radius: 4px; padding: 8px 9px; }
+.restock-preview { margin-top: 10px; }
+.restock-preview .write-summary { display: block; margin-bottom: 4px; }
+.restock-done { margin-top: 14px; padding: 13px 14px; background: #eef4e6; border: 1px solid #c2d9b8; border-radius: 6px; }
+.restock-success { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 12px; font-weight: 600; color: #33552f; }
+.restock-done-note { margin: 8px 0 0; font-size: 10.5px; line-height: 1.75; color: #5a7151; }
+
+@media (max-width: 620px) {
+  .restock-banner { flex-wrap: wrap; }
+  .restock-banner .primary-button { margin-left: 0; }
+  .restock-tabs { grid-template-columns: 1fr; }
+}
