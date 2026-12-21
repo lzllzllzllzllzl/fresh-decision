@@ -275,5 +275,8 @@ test('数字核对不把批次号和候选之间的差当成编造', () => {
   // 引用别的候选的指标也算对得上
   const other = pick('clearance-0-base');
   assert.deepEqual(unmatchedNumbers(`优先去库存能清到 ${other.expiryRemaining} 盒到期余货，但毛利只有 ${other.estimatedTodayGrossProfit} 元。`, facts), []);
-  assert.deepEqual(unmatchedNumbers('采购 667.5 元，多花了 300.25 元。', facts), ['300.25']);
+  // 用当前快照算出的真实数字，而不是写死某一天的值：候选指标会随营业日的星期季节系数变化。
+  const purchase = pick('balanced-15-base').purchaseAmount;
+  assert.ok(facts.has(purchase));
+  assert.deepEqual(unmatchedNumbers(`采购 ${purchase} 元，多花了 99999.99 元。`, facts), ['99999.99']);
 });
