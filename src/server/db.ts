@@ -2,6 +2,7 @@ import { neon } from '@neondatabase/serverless';
 import { applyScenario, createDemoSnapshot } from '../lib/demo.js';
 import type { ChainConfig, LossRisk } from '../lib/chain.js';
 import { mergeSales, type ActualSale } from '../lib/writeLogic.js';
+import { mergeSeasonEvidence, staticSeasonEvidence, type SeasonEvidenceMap, type SeasonScoreRow } from '../lib/shenzhenSeason.js';
 import type { ActionRecord, Scenario, Snapshot } from '../lib/types.js';
 import { ensureCurrentDay, ensureRestockColumns } from './rollDay.js';
 
@@ -63,6 +64,29 @@ export async function snapshotWithFallback(scenario: Scenario) {
 export async function executionHistory(sessionId: string): Promise<ActionRecord[]> {
   const rows = await database().query('SELECT * FROM action_records WHERE session_id = $1 ORDER BY created_at DESC LIMIT 12', [sessionId]);
   return rows.map(row => ({ id: row.id, sessionId: row.session_id, scenario: row.scenario, plan: row.plan, actuals: row.actuals, aiDecision: row.ai_decision ?? null, actions: row.actions ?? null, createdAt: row.created_at }));
+}
+
+/**
+ * 读取水果季节分表：每次试销推荐都重新读，店主改表后下一次推荐立即生效。
+ * 表未迁移、数据库不可用或表为空时回退到代码内静态映射，并返回 source 让页面如实标注。
+ */
+export async function readFruitSeasonScores(): Promise<{ evidence: SeasonEvidenceMap; source: 'neon' | 'static'; loaded: number }> {
+  const num = (value: unknown) => value === null || value === undefined || value === '' ? Number.NaN : Number(value);
+  try {
+    const rows = await database().query(
+      'SELECT id, name, category, trial_candidate, spring, summer, autumn, winter, temperature_sensitivity, source, source_url, basis FROM fruit_season_scores ORDER BY id',
+    );
+    const mapped: SeasonScoreRow[] = rows.map((row: Record<string, unknown>) => ({
+      id: String(row.id ?? ''), name: String(row.name ?? ''), category: String(row.category ?? ''),
+      trialCandidate: Boolean(row.trial_candidate),
+      spring: num(row.spring), summer: num(row.summer), autumn: num(row.autumn), winter: num(row.winter),
+      temperatureSensitivity: num(row.temperature_sensitivity),
+      source: String(row.source ?? ''), sourceUrl: String(row.source_url ?? ''), basis: String(row.basis ?? ''),
+    }));
+    const merged = mergeSeasonEvidence(mapped);
+    if (merged.loaded > 0) return { evidence: merged.evidence, source: 'neon', loaded: merged.loaded };
+  } catch { /* 表未迁移或数据库不可用时回退静态映射 */ }
+  return { evidence: staticSeasonEvidence(), source: 'static', loaded: 0 };
 }
 
 /** 读取全链路四张配置表；表不存在或数据库不可用时抛错，由调用方回退到静态配置。 */

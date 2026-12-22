@@ -240,6 +240,18 @@ test('试销量乘采购价等于试销成本；抬到起订量后超出预算�
   assert.match(single.recommendation, /不够覆盖最小起订量/);
 });
 
+test('没有同品类销量时，预算变多也只建议满足起订的小批量', () => {
+  const base = staticChainConfig();
+  const apple = { ...pick(base, 'apple'), minOrder: 5 };
+  const config = { ...base, catalogCandidates: [apple] };
+  const small = recommendAssortment({ ...snapshot, sales: [] }, config, { budget: 200 });
+  const large = recommendAssortment({ ...snapshot, sales: [] }, config, { budget: 800 });
+  assert.equal(small.rows[0].categoryTrend, null);
+  assert.equal(small.rows[0].suggestedTrial, 5);
+  assert.equal(large.rows[0].suggestedTrial, 5);
+  assert.equal(large.totalTrialCost, small.totalTrialCost);
+});
+
 test('采购单位与销售单位不同时，有换算依据才换算，没有依据不自行推算', () => {
   assert.deepEqual(candidateUnits({ unit: '袋' }), { salesUnit: '袋', purchaseUnit: '袋', unitsPerPurchaseUnit: 1, conversionKnown: true });
   // 单位相同就不换算，即使填了数字
@@ -270,6 +282,8 @@ test('采购单位与销售单位不同时，有换算依据才换算，没有�
   assert.equal(big.meetsMinOrder, false);
   assert.ok(plan.warnings.some(warning => warning.includes('苹果（缺换算）') && warning.includes('没有换算依据')));
   assert.ok(plan.warnings.some(warning => warning.includes('苹果（整箱）') && warning.includes('至少 20 袋')));
+  assert.match(plan.recommendation, /苹果 12 袋/);
+  assert.doesNotMatch(plan.recommendation, /缺换算|整箱/);
 });
 
 test('配置写入前后端共用一条单位检查：采购单位不同时必须有换算依据', () => {

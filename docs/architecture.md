@@ -99,7 +99,7 @@ flowchart LR
 
 客服升级（`answerService`）：需要升级店主时返回 `escalationSteps`（停止食用并保留凭证 → 联系店主 → 记录并协商赔付/就医 → 按食品安全流程上报），页面按步骤显示；问助手按钮跟随当前政策，消息里带政策名称、版本和是否升级。
 
-全链路四张表由 `readChainData()` 读取；表不存在或数据库不可用时抛错，调用方回退到 `src/lib/chain.ts` 的静态配置。店主在数据底表新增的客群没有预设获客动作，`suggestAcquisition` 按人数估算触达、按新客均值估算转化，不会报错。`readSnapshot()` 仍只读原有 7 个查询，再读 `daily_sales_actual` 和 `sales_day_totals`，由 `mergeSales()` 按“商品 + 日期”用实际流水覆盖种子；这两张表不存在时回退种子数据，不影响 `products.length === 3` 的保护。
+全链路四张表由 `readChainData()` 读取；表不存在或数据库不可用时抛错，调用方回退到 `src/lib/chain.ts` 的静态配置。选品试销的四季供给分由 `readFruitSeasonScores()` 每次从 Neon 的 `fruit_season_scores` 读取（15 种水果，`scripts/migrate-season-scores.ts` 幂等写入），表缺行或不可用时回退到 `src/lib/shenzhenSeason.ts` 的静态映射；天气由 `getShenzhenTrialWeather()` 读取 Open-Meteo 深圳近 3 天与未来 3 天，失败时返回空并明确标注未做天气调整。`recommendAssortment()` 用季节供给分 75% + 本店经营分 25% + 天气调整（最多 ±8）排序，预算和起订量只决定本轮选哪些与试销量，不改变名次。店主在数据底表新增的客群没有预设获客动作，`suggestAcquisition` 按人数估算触达、按新客均值估算转化，不会报错。`readSnapshot()` 仍只读原有 7 个查询，再读 `daily_sales_actual` 和 `sales_day_totals`，由 `mergeSales()` 按“商品 + 日期”用实际流水覆盖种子；这两张表不存在时回退种子数据，不影响 `products.length === 3` 的保护。
 
 模型工具调用使用有限白名单与有界轮数。参数先验证，未知工具不能执行。工具结果中的文本仅作为数据，不能改变系统约束。
 
@@ -164,7 +164,7 @@ GitHub Pages 镜像由 `.github/workflows/deploy-pages.yml` 在每次推送到 `
 
 会话表可以只看本会话：`/api/tables?table=…&sessionId=…&mine=1` 只列当前会话的行（`mineOnly`），默认仍列出本店全部会话；页面上的“只看本会话”开关只对会话表出现。
 
-每张表都标了范围（`scope`）：库存、种子流水、实际流水、当日总额和四张配置表是 `store`（全店共用）；经营记录、销售录入、投放记录、写入审计是 `session`（按浏览器会话保存）。底表页对会话表**不做会话过滤**，列出的是本店全部会话的行，并在上方写明“本店全部会话（N 个会话）”；请求带上当前 `sessionId` 时，接口返回逐行的 `mine`，页面给属于当前会话的行加“本会话”标签。`sessionId` 只用于标记，不是权限，也不改变列出的范围。
+每张表都标了范围（`scope`）：库存、种子流水、实际流水、当日总额、水果季节分和四张配置表是 `store`（全店共用）；经营记录、销售录入、投放记录、写入审计是 `session`（按浏览器会话保存）。`fruit_season_scores` 只读展示（`editable` 为空），避免在页面误改评分；改表里的有效行会在下一次推荐时生效。底表页对会话表**不做会话过滤**，列出的是本店全部会话的行，并在上方写明“本店全部会话（N 个会话）”；请求带上当前 `sessionId` 时，接口返回逐行的 `mine`，页面给属于当前会话的行加“本会话”标签。`sessionId` 只用于标记，不是权限，也不改变列出的范围。
 
 页面上的记录范围用同一套说法：经营记录页写“本会话记录”，销售录入页写“本会话的销售录入记录”，并说明写入后的实际流水和当日总额全店共用；经营记录页顶部那条是示例，标注“示例 · 演示数据”，不计入条数。这两个列表接口读取失败时不再显示成“还没有记录”：没有旧数据时显示“暂时读不到”和“重新读取”，手里有上次的记录时继续显示并标注是旧的（`src/lib/recordScope.ts` 的 `recordsView`）。
 

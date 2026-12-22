@@ -55,6 +55,19 @@ export const TABLE_SPECS: TableSpec[] = [
     insertable: true,
   },
   {
+    name: 'fruit_season_scores', label: '水果季节分', description: '深圳试销优先级：15 种水果四季供给分与天气敏感度，只读展示；试销候选标记仅说明，实际候选以选品候选表为准', source: '公开产地上市资料整理（scripts/migrate-season-scores.ts 写入）', impact: '试销优先级（季节供给分占 75%）',
+    columns: [
+      { name: 'id', label: 'ID' }, { name: 'name', label: '名称' }, { name: 'category', label: '类别' },
+      { name: 'trial_candidate', label: '试销候选（说明）', format: 'bool' },
+      { name: 'spring', label: '春季分', format: 'int' }, { name: 'summer', label: '夏季分', format: 'int' },
+      { name: 'autumn', label: '秋季分', format: 'int' }, { name: 'winter', label: '冬季分', format: 'int' },
+      { name: 'temperature_sensitivity', label: '天气敏感度（±分）', format: 'int' },
+      { name: 'source', label: '来源' }, { name: 'source_url', label: '来源链接' }, { name: 'basis', label: '依据' },
+      { name: 'updated_at', label: '更新时间', format: 'datetime' },
+    ],
+    orderBy: 'id', scope: 'store',
+  },
+  {
     name: 'promotion_channels', label: '投放渠道', description: '推广渠道参数', source: '种子数据 + 店主编辑', impact: '投放估算',
     columns: [{ name: 'id', label: 'ID' }, { name: 'name', label: '名称' }, { name: 'unit', label: '单位' }, { name: 'unit_cost', label: '每份成本（元）', format: 'money' }, { name: 'reach_per_unit', label: '每份触达（人）', format: 'int' }, { name: 'conversion_rate', label: '转化率', format: 'percent' }, { name: 'min_budget', label: '最小起投（元）', format: 'money' }, { name: 'note', label: '备注' }],
     orderBy: 'id', scope: 'store',

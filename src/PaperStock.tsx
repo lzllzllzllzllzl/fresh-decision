@@ -3,73 +3,37 @@ import { fruitVisual } from './lib/fruitCatalog';
 type Props = {
   productId: string;
   quantity: number;
-  sold: number;
-  remaining: number;
   unit: string;
-  blocked: boolean;
-  expired: boolean;
-  lastDay: boolean;
+  muted: boolean;
 };
 
-const BOXES_PER_SHEET = 5;
-const MAX_SHEETS = 12;
+export const STOCK_UNITS_PER_PAPER = 5;
+const MAX_PAPERS = 12;
 
-/**
- * 存量纸格：一格代表 5 个销售单位。
- * 立着的纸格是今日结束后仍在库的数量，折下的纸格是今天预计卖掉的数量。
- */
-export default function PaperStock({ productId, quantity, sold, remaining, unit, blocked, expired, lastDay }: Props) {
+/** 纸格只表示当前在库：一整格固定 5 个销售单位，尾格按不足 5 的数量缩窄。 */
+export default function PaperStock({ productId, quantity, unit, muted }: Props) {
   const palette = fruitVisual(productId);
-  const sheets = Math.max(0, Math.ceil(Math.max(0, quantity) / BOXES_PER_SHEET));
-  const visible = Math.min(sheets, MAX_SHEETS);
-  const hidden = sheets - visible;
-  const standing = blocked || expired ? 0 : remaining <= 0 ? 0 : Math.min(visible, Math.max(1, Math.ceil(remaining / BOXES_PER_SHEET)));
-  const tabWidth = Math.min(18, (196 - Math.max(0, visible - 1) * 3) / Math.max(1, visible));
-  const stripWidth = visible * tabWidth + Math.max(0, visible - 1) * 3;
-  const startX = (210 - stripWidth) / 2;
+  const visibleQuantity = Math.min(quantity, MAX_PAPERS * STOCK_UNITS_PER_PAPER);
+  const full = Math.floor(visibleQuantity / STOCK_UNITS_PER_PAPER);
+  const tail = visibleQuantity % STOCK_UNITS_PER_PAPER;
+  const overflow = quantity - visibleQuantity;
+  const slots = full + Number(tail > 0);
+  const pictured = [full > 0 && `${full} 整格`, tail > 0 && `${tail} ${unit}`].filter(Boolean).join(' + ');
 
-  const stateLabel = blocked
-    ? '库存与销量待核对'
-    : expired
-      ? '可售期已结束'
-      : remaining <= 0
-        ? '预计今日清空'
-        : lastDay
-          ? `今日结束 · 预计剩 ${remaining}`
-          : `预计剩 ${remaining}`;
-  const detail = blocked
-    ? `当前在库 ${quantity} ${unit}，库存与今日销量待核对`
-    : expired
-      ? `当前在库 ${quantity} ${unit}，可售期已结束`
-      : `当前在库 ${quantity} ${unit}，预计今日售出 ${sold} ${unit}，今日后预计剩 ${remaining} ${unit}`;
-
-  return <div className={`paper-stock ${remaining <= 0 && !blocked && !expired ? 'is-cleared' : ''}`} aria-hidden="true" title={detail}>
-    <svg viewBox="0 0 210 34" aria-hidden="true" focusable="false">
-      <ellipse cx="105" cy="29.5" rx={Math.max(16, stripWidth / 2)} ry="2.3" fill="#a27642" opacity=".13"/>
-      <path d="M10 27.5H200" stroke="#c7b894" strokeWidth=".9" strokeDasharray="2 3"/>
-      {Array.from({ length: visible }, (_, index) => {
-        const x = startX + index * (tabWidth + 3);
-        const isStanding = !blocked && !expired && index < standing;
-        if (isStanding) {
-          return <g className="stock-tab is-standing" key={index} transform={`translate(${x} 0)`}>
-            <path d={`M0 27 L3 7 L${tabWidth - 2} 4 L${tabWidth - 4} 25Z`} fill={palette.base} stroke={palette.edge} strokeWidth=".85" strokeLinejoin="round"/>
-            <path d={`M3 7 L${tabWidth - 2} 4 L${tabWidth - 1} 6.5 L4.5 9.5Z`} fill={palette.light} opacity=".95"/>
-            <path d={`M4 11 L${tabWidth - 3} 8`} stroke={palette.light} strokeWidth=".7" opacity=".65"/>
-            <path d={`M${tabWidth / 2 - 2} 15 L${tabWidth / 2 + 1} 12.5 L${tabWidth / 2 + 3} 16 L${tabWidth / 2} 18.5Z`} fill={palette.light} opacity=".55"/>
-            <path d={`M${tabWidth - 4} 25 L${tabWidth - 2} 4`} stroke={palette.dark} strokeWidth=".65" opacity=".55"/>
-          </g>;
-        }
-        return <g className="stock-tab is-folded" key={index} transform={`translate(${x} 0)`}>
-          <path d={`M1 26 L4 21 L${tabWidth - 1} 19 L${tabWidth - 3} 24Z`} fill={blocked || expired ? '#d8cfba' : '#d2c6ab'} stroke="#9e8c6c" strokeWidth=".9" strokeDasharray="2 1.4" strokeLinejoin="round"/>
-          <path d={`M4 21 L${tabWidth - 1} 19`} stroke="#f6f0df" strokeWidth=".8" opacity=".75"/>
-          <path d={`M5 24 L${tabWidth - 2} 22`} stroke="#a99776" strokeWidth=".7" opacity=".55"/>
+  return <div className={`paper-stock${muted ? ' is-muted' : ''}`} aria-hidden="true">
+    <div className="paper-stock-scale"><span>库存纸格 · 一整格 {STOCK_UNITS_PER_PAPER} {unit}</span><strong>{pictured || '暂无库存'}{overflow > 0 && ` · 另有 ${overflow} ${unit}`}</strong></div>
+    {slots > 0 && <svg viewBox="0 0 210 30" preserveAspectRatio="xMinYMid meet" aria-hidden="true" focusable="false">
+      <path d="M2 27H205" stroke="#c7b894" strokeWidth=".8" strokeDasharray="2 3"/>
+      {Array.from({ length: slots }, (_, index) => {
+        const isTail = index === full;
+        const widthRatio = isTail ? tail / STOCK_UNITS_PER_PAPER : 1;
+        return <g className={`stock-tab${isTail ? ' is-partial' : ''}`} key={index} transform={`translate(${3 + index * 17} 0) scale(${widthRatio} 1)`}>
+          <path d="M.5 26 L3 5 L14.5 2.5 L12.5 24Z" fill={palette.base} stroke={palette.edge} strokeWidth=".85" strokeLinejoin="round"/>
+          <path d="M3 5 L14.5 2.5 L14.5 5 L3 7.5Z" fill={palette.light} opacity=".95"/>
+          <path d="M4.5 13 L8 10 L10.5 12.5 L7.5 16Z" fill={palette.light} opacity=".55"/>
+          <path d="M12.5 24 L14.5 2.5" stroke={palette.dark} strokeWidth=".65" opacity=".55"/>
         </g>;
       })}
-      {hidden > 0 && <text x="203" y="24" textAnchor="end" fontSize="8" fill="#8f8b76">+{hidden}</text>}
-    </svg>
-    <div className="paper-stock-meta">
-      <span>在库 {quantity} {unit}{hidden > 0 ? ` · 另 ${hidden} 格` : ''}</span>
-      <b>{stateLabel}</b>
-    </div>
+    </svg>}
   </div>;
 }

@@ -1,5 +1,5 @@
-import type { AcquisitionPlan, OrderType, PromotionPlan, SelectionPlan } from './chain';
-import type { DailyPlan, Snapshot } from './types';
+import type { AcquisitionPlan, OrderType, PromotionPlan, SelectionPlan } from './chain.js';
+import type { DailyPlan, Snapshot } from './types.js';
 
 /**
  * 统一经营行动单：把选品试销、投放、获客、补货放到一张表里。
@@ -165,6 +165,8 @@ export function buildActionPlan(options: {
   }
 
   if (selection) {
+    const trialReady = selection.rows.filter(row => row.conversionKnown && row.meetsMinOrder);
+    const needsCheck = selection.totalTrialCost > selection.budget || trialReady.length !== selection.rows.length;
     actions.push({
       id: 'selection',
       name: '试销',
@@ -177,8 +179,8 @@ export function buildActionPlan(options: {
       pool: 'selection-budget',
       poolLabel: '试销预算',
       counted: '试销预算（独立）',
-      status: '计划',
-      where: '执行：按选品卡下单；回填：暂无独立回填入口',
+      status: !selection.rows.length ? '暂无候选' : needsCheck ? '先核对选品卡' : '计划',
+      where: needsCheck ? '执行：先核对预算、起订量与单位；回填：暂无独立回填入口' : '执行：按选品卡小批试销；回填：暂无独立回填入口',
       note: '试销采购是独立预算，不与推广、次日采购相加。',
     });
   }

@@ -1,4 +1,18 @@
 import { fruitCatalog } from './fruitCatalog.js';
+import {
+  SEASON_WEIGHT,
+  TRIAL_CITY,
+  WEATHER_MAX_POINTS,
+  seasonForDate,
+  seasonLabels,
+  shenzhenRetailReport,
+  staticSeasonEvidence,
+  trialWeatherAdjustment,
+  trialWeatherSource,
+  type FruitSeason,
+  type SeasonEvidenceMap,
+  type TrialWeather,
+} from './shenzhenSeason.js';
 import type { Snapshot } from './types.js';
 
 /** 全链路六个节点：选品 → 投放 → 获客 → 客服 → 交易 → 库存。 */
@@ -95,7 +109,18 @@ export interface SelectionRow {
   lossRisk: LossRisk;
   suggestedTrial: number;
   estimatedDailyMargin: number;
+  /** 综合优先级：季节供给分 × 75% + 本店经营分 × 25% + 天气调整（最多 ±8）。 */
   score: number;
+  priorityScore: number;
+  /** 在全部可试销候选中的优先级名次，从 1 开始。 */
+  rank: number;
+  seasonScore: number;
+  storeScore: number;
+  weatherPoints: number;
+  weatherReasons: string[];
+  source: string;
+  sourceUrl: string;
+  basis: string;
   reason: string;
   trial: boolean;
   /** 销售单位，试销量以它计。 */
@@ -112,9 +137,50 @@ export interface SelectionRow {
   meetsMinOrder: boolean;
 }
 
+export interface SelectionRankingRow {
+  id: string;
+  name: string;
+  category: string;
+  spec: string;
+  /** 未收录在季节分表时为 null，不参与有把握的排序。 */
+  rank: number | null;
+  selected: boolean;
+  mapped: boolean;
+  priorityScore: number | null;
+  seasonScore: number | null;
+  storeScore: number;
+  weatherPoints: number;
+  weatherReasons: string[];
+  margin: number;
+  marginRatio: number;
+  shelfLifeDays: number;
+  lossRisk: LossRisk;
+  seasonScores: Record<FruitSeason, number> | null;
+  source: string;
+  sourceUrl: string;
+  basis: string;
+}
+
+export interface SelectionSeason {
+  city: string;
+  date: string;
+  season: FruitSeason;
+  seasonLabel: string;
+  seasonWeight: number;
+  storeWeight: number;
+  weatherMaxPoints: number;
+  weather: TrialWeather | null;
+  weatherSource: { title: string; url: string };
+  seasonSource: 'neon' | 'static';
+  retailReference: typeof shenzhenRetailReport;
+}
+
 export interface SelectionPlan {
   budget: number;
   rows: SelectionRow[];
+  /** 全部可试销候选的完整优先级；预算只决定本轮选哪些，不改变名次。 */
+  ranking: SelectionRankingRow[];
+  season: SelectionSeason;
   totalTrialCost: number;
   warnings: string[];
   recommendation: string;
@@ -322,7 +388,7 @@ function categoryTrend(snapshot: Snapshot, category: string): number | null {
   if (sales.length < 14) return null;
   const last7 = average(sales.slice(-7).map(sale => sale.quantity));
   const previous7 = average(sales.slice(-14, -7).map(sale => sale.quantity));
-  return previous7 ? Math.round((last7 / previous7) * 100) / 100 : 1;
+  return previous7 ? Math.round((last7 / previous7) * 100) / 100 : null;
 }
 
 const shelfFactor = (days: number) => days >= 10 ? 1 : days >= 5 ? 0.9 : 0.75;
@@ -332,43 +398,91 @@ const lossLabel: Record<LossRisk, string> = { low: '低', medium: '中', high: '
 const MIN_TRIAL = 3;
 const MAX_TRIAL = 12;
 
-export function recommendAssortment(snapshot: Snapshot, config: ChainConfig = staticChainConfig(), options: { budget?: number; category?: string; limit?: number } = {}): SelectionPlan {
+type ScoredCandidate = {
+  candidate: CatalogCandidate;
+  margin: number;
+  marginRatio: number;
+  trend: number | null;
+  storeScore: number;
+  mapped: boolean;
+  seasonScore: number | null;
+  priorityScore: number | null;
+  weatherPoints: number;
+  weatherReasons: string[];
+  seasonScores: Record<FruitSeason, number> | null;
+  source: string;
+  sourceUrl: string;
+  basis: string;
+  rank: number | null;
+};
+
+export function recommendAssortment(snapshot: Snapshot, config: ChainConfig = staticChainConfig(), options: {
+  budget?: number;
+  category?: string;
+  limit?: number;
+  seasonEvidence?: SeasonEvidenceMap;
+  seasonSource?: 'neon' | 'static';
+  weather?: TrialWeather | null;
+} = {}): SelectionPlan {
   const budget = Math.max(0, Math.min(100000, options.budget ?? 300));
   const limit = Math.max(1, Math.min(12, options.limit ?? 4));
-  const sorted = config.catalogCandidates
+  const seasonDate = snapshot.store.date;
+  const season = seasonForDate(seasonDate);
+  const seasonEvidence = options.seasonEvidence ?? staticSeasonEvidence();
+  const seasonSource = options.seasonSource ?? 'static';
+  const weather = options.weather ?? null;
+
+  const scored: ScoredCandidate[] = config.catalogCandidates
     .filter(candidate => candidate.active === false)
     .filter(candidate => !options.category || candidate.category === options.category)
     .map(candidate => {
       const margin = money(candidate.referencePrice - candidate.purchasePrice);
       const marginRatio = candidate.referencePrice ? margin / candidate.referencePrice : 0;
       const trend = categoryTrend(snapshot, candidate.category);
-      const score = Math.round(marginRatio * (trend ?? 1) * shelfFactor(candidate.shelfLifeDays) * lossFactor(candidate.lossRisk) * 100) / 100;
+      const storeRaw = marginRatio * (trend ?? 1) * shelfFactor(candidate.shelfLifeDays) * lossFactor(candidate.lossRisk) * 100;
+      // 本店经营分归一到 0–100：毛利、同品类趋势、货架期和损耗共同决定，作为 25% 的店内证据。
+      const storeScore = Math.round(Math.min(100, Math.max(0, storeRaw * 2)) * 100) / 100;
+      // 店主在底表新增的同名变体（如“苹果（整箱）”）沿用该水果的季节分；完全陌生的品类保持待补映射。
+      const supply = seasonEvidence[candidate.id]
+        ?? (() => {
+          const known = fruitCatalog.find(fruit => candidate.name.startsWith(fruit.name) && seasonEvidence[fruit.id]);
+          return known ? seasonEvidence[known.id] : undefined;
+        })();
+      if (!supply) {
+        return {
+          candidate, margin, marginRatio, trend, storeScore, mapped: false, seasonScore: null, priorityScore: null,
+          weatherPoints: 0, weatherReasons: [], seasonScores: null, source: '', sourceUrl: '', basis: '', rank: null,
+        };
+      }
+      const seasonScore = supply.scores[season];
+      const perishable = candidate.lossRisk === 'high' || candidate.shelfLifeDays <= 3;
+      const adjustment = trialWeatherAdjustment(candidate.id, perishable, weather, supply.temperatureSensitivity);
+      const priorityScore = Math.round((seasonScore * SEASON_WEIGHT + storeScore * (1 - SEASON_WEIGHT) + adjustment.points) * 100) / 100;
       return {
-        id: candidate.id, name: candidate.name, category: candidate.category, spec: candidate.spec,
-        margin, marginRatio: Math.round(marginRatio * 100) / 100, categoryTrend: trend,
-        shelfLifeDays: candidate.shelfLifeDays, lossRisk: candidate.lossRisk,
-        suggestedTrial: 0, estimatedDailyMargin: 0, score, reason: '', trial: true,
-      } as SelectionRow;
+        candidate, margin, marginRatio, trend, storeScore, mapped: true, seasonScore, priorityScore,
+        weatherPoints: adjustment.points, weatherReasons: adjustment.reasons, seasonScores: supply.scores,
+        source: supply.source, sourceUrl: supply.url, basis: supply.basis, rank: null,
+      };
     })
-    .sort((a, b) => b.score - a.score);
+    .sort((a, b) => {
+      if (a.mapped !== b.mapped) return a.mapped ? -1 : 1;
+      if (a.mapped && b.mapped && a.priorityScore !== b.priorityScore) return (b.priorityScore ?? 0) - (a.priorityScore ?? 0);
+      return (b.storeScore - a.storeScore) || a.candidate.id.localeCompare(b.candidate.id);
+    });
 
-  // 每个品类先取一个，避免四张候选全是同一类；不足时再补齐。
-  const picked: SelectionRow[] = [];
-  const seenCategories = new Set<string>();
-  for (const row of sorted) {
-    if (seenCategories.has(row.category)) continue;
-    seenCategories.add(row.category);
-    picked.push(row);
-    if (picked.length >= limit) break;
-  }
-  if (picked.length < limit) {
-    for (const row of sorted) {
-      if (picked.includes(row)) continue;
-      picked.push(row);
-      if (picked.length >= limit) break;
-    }
-  }
-  const rows = picked;
+  let nextRank = 0;
+  for (const item of scored) item.rank = item.mapped ? ++nextRank : null;
+  const picked = scored.filter(item => item.mapped).slice(0, limit);
+  const rows: SelectionRow[] = picked.map(item => ({
+    id: item.candidate.id, name: item.candidate.name, category: item.candidate.category, spec: item.candidate.spec,
+    margin: item.margin, marginRatio: Math.round(item.marginRatio * 100) / 100, categoryTrend: item.trend,
+    shelfLifeDays: item.candidate.shelfLifeDays, lossRisk: item.candidate.lossRisk,
+    suggestedTrial: 0, estimatedDailyMargin: 0,
+    score: item.priorityScore ?? 0, priorityScore: item.priorityScore ?? 0, rank: item.rank ?? 0,
+    seasonScore: item.seasonScore ?? 0, storeScore: item.storeScore, weatherPoints: item.weatherPoints,
+    weatherReasons: [...item.weatherReasons], source: item.source, sourceUrl: item.sourceUrl, basis: item.basis,
+    reason: '', trial: true,
+  } as SelectionRow));
 
   const perRow = rows.length ? budget / rows.length : 0;
   const priceOf = (row: SelectionRow) => config.catalogCandidates.find(item => item.id === row.id)?.purchasePrice ?? 0;
@@ -380,11 +494,15 @@ export function recommendAssortment(snapshot: Snapshot, config: ChainConfig = st
     row.unitsPerPurchaseUnit = units.unitsPerPurchaseUnit;
     row.conversionKnown = units.conversionKnown;
     row.minOrder = candidate.minOrder;
-    row.suggestedTrial = Math.max(MIN_TRIAL, Math.min(MAX_TRIAL, Math.floor(perRow / Math.max(1, candidate.purchasePrice))));
+    row.suggestedTrial = row.categoryTrend === null
+      ? MIN_TRIAL
+      : Math.max(MIN_TRIAL, Math.min(MAX_TRIAL, Math.floor(perRow / Math.max(1, candidate.purchasePrice))));
     row.estimatedDailyMargin = money(row.margin * (row.categoryTrend && row.categoryTrend > 1 ? 8 : 5));
-    row.reason = row.categoryTrend === null
-      ? `${row.category}暂无同品类销售数据，建议小批量试销；货架期 ${row.shelfLifeDays} 天，损耗风险${lossLabel[row.lossRisk]}。`
-      : `${row.category}近 7 天销量是前 7 天的 ${row.categoryTrend} 倍；毛利 ${Math.round(row.marginRatio * 100)}%，货架期 ${row.shelfLifeDays} 天。`;
+    const weatherNote = weather
+      ? (row.weatherPoints === 0 ? '天气未调整' : `天气调整 ${row.weatherPoints > 0 ? '+' : ''}${row.weatherPoints} 分`)
+      : '实时天气未取到，未做天气调整';
+    const trendNote = row.categoryTrend === null ? '同品类缺可比销量' : `同品类近 7 日销量 ${row.categoryTrend}×`;
+    row.reason = `优先级第 ${row.rank}：深圳${seasonLabels[season]}供给 ${row.seasonScore} 分 × ${Math.round(SEASON_WEIGHT * 100)}% + 本店经营 ${row.storeScore} 分 × ${Math.round((1 - SEASON_WEIGHT) * 100)}%，${weatherNote}（${trendNote}）${row.weatherReasons.length ? `；${row.weatherReasons.join('；')}` : ''}。季节依据：${row.source}——${row.basis}`;
   }
 
   // 最小起订量按采购单位配置，折成销售单位；没有换算依据时不校验起订量，并在提示里说明。
@@ -405,7 +523,15 @@ export function recommendAssortment(snapshot: Snapshot, config: ChainConfig = st
   const overBudget = totalTrialCost > budget + 0.001;
 
   const names = (list: SelectionRow[]) => list.map(row => row.name).join('、');
-  const warnings = ['候选品类没有本店销售历史，试销量和日毛利都是估算。', '同品类趋势来自现有 3 个在售品类，不能直接当作新品类的销量。'];
+  const warnings = [
+    '候选新品本身没有本店销售历史；试销量是建议，毛利按参考售价估算。',
+    '同品类趋势来自店内在售商品，只能作旁证，不能当成新品销量。缺可比销量时，预算增加也不自动加量。',
+    '季节分是公开产地上市窗口的人工映射，天气调整是经营假设，均不是深圳分品类销量预测。',
+  ];
+  const unmapped = scored.filter(item => !item.mapped);
+  if (unmapped.length) warnings.push(`${unmapped.map(item => item.candidate.name).join('、')}未收录在水果季节分表，暂不参与优先级排序，也不建议下单。`);
+  if (seasonSource === 'static') warnings.push('本次使用代码内的深圳季节分静态映射；如 Neon 的 fruit_season_scores 表已迁移，请检查数据库连接。');
+  if (!weather) warnings.push('深圳实时天气未取到，本次未做天气调整；季节供给分和本店经营分仍生效。');
   const unknown = kept.filter(row => !row.conversionKnown);
   if (unknown.length) warnings.push(`${names(unknown)}配置了采购单位但没有换算依据，试销量按销售单位估算，未校验起订量。`);
   const short = kept.filter(row => row.conversionKnown && !row.meetsMinOrder);
@@ -413,12 +539,38 @@ export function recommendAssortment(snapshot: Snapshot, config: ChainConfig = st
   if (dropped.length) warnings.push(`预算 ¥${budget} 覆盖不了全部候选的最小起订量，已去掉 ${names(dropped)}。`);
   if (overBudget) warnings.push(`试销成本 ¥${totalTrialCost} 超出预算 ¥${budget}，需要提高预算后再试销。`);
 
-  const top = kept.slice(0, 3).map(row => `${row.name} ${row.suggestedTrial} ${row.unit}`).join('、');
+  const keptIds = new Set(kept.map(row => row.id));
+  const ranking: SelectionRankingRow[] = scored.map(item => ({
+    id: item.candidate.id, name: item.candidate.name, category: item.candidate.category, spec: item.candidate.spec,
+    rank: item.rank, selected: keptIds.has(item.candidate.id), mapped: item.mapped,
+    priorityScore: item.priorityScore, seasonScore: item.seasonScore, storeScore: item.storeScore,
+    weatherPoints: item.weatherPoints, weatherReasons: [...item.weatherReasons],
+    margin: item.margin, marginRatio: Math.round(item.marginRatio * 100) / 100,
+    shelfLifeDays: item.candidate.shelfLifeDays, lossRisk: item.candidate.lossRisk,
+    seasonScores: item.seasonScores, source: item.source, sourceUrl: item.sourceUrl, basis: item.basis,
+  }));
+
+  const orderable = kept.filter(row => row.conversionKnown && row.meetsMinOrder);
+  const top = summarizeSelection(orderable, orderable.length);
   return {
-    budget, rows: kept, totalTrialCost, warnings,
+    budget, rows: kept, ranking, totalTrialCost, warnings,
+    season: {
+      city: TRIAL_CITY,
+      date: seasonDate,
+      season,
+      seasonLabel: seasonLabels[season],
+      seasonWeight: SEASON_WEIGHT,
+      storeWeight: Math.round((1 - SEASON_WEIGHT) * 100) / 100,
+      weatherMaxPoints: WEATHER_MAX_POINTS,
+      weather,
+      weatherSource: trialWeatherSource,
+      seasonSource,
+      retailReference: shenzhenRetailReport,
+    },
     recommendation: !kept.length ? '当前没有可试销的候选品类。'
       : overBudget ? `预算 ¥${budget} 不够覆盖最小起订量（需要 ¥${totalTrialCost}），建议提高预算后再试销。`
-        : `先试销 ${top}；两周后按动销和损耗决定是否转常规品类。`,
+        : !top ? '这批候选的起订量或单位换算待核对，先别下单。'
+          : `先试销 ${top}；到该批可售截止日，核对动销、实收和报损，再决定补不补。`,
   };
 }
 

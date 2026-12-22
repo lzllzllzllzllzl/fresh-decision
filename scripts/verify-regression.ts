@@ -6,7 +6,7 @@ import { computePlan } from '../src/lib/planner';
 
 /**
  * 回归门槛（整改清单第六节）里可以用接口和纯函数核对的部分：
- *   1. 17 张底表、4 类配置表单；
+ *   1. 18 张底表、4 类配置表单；
  *   2. 四档试销预算；
  *   3. 四档投放预算 × 三个目标；
  *   4. 五种经营情景（含库存工具失败时采用方案被拒）；
@@ -25,10 +25,10 @@ const check = (name: string, ok: boolean, detail: unknown = {}) => {
   console.log(`${ok ? '通过' : '失败'}：${name}`, ok ? '' : JSON.stringify(detail));
 };
 
-// 1. 17 张底表 + 4 类配置表单
+// 1. 18 张底表 + 4 类配置表单
 const tables = await get<{ tables: { name: string; label: string; editable: string[]; insertable: boolean }[] }>('/api/tables');
 assert.ok(tables.status === 200, '底表接口不可用');
-check('17 张底表都可访问', tables.body.tables.length === 17, { count: tables.body.tables.length });
+check('18 张底表都可访问', tables.body.tables.length === 18, { count: tables.body.tables.length });
 const editable = tables.body.tables.filter(table => table.editable.length > 0);
 check('4 类配置表单可编辑', editable.length === 4 && editable.every(table => table.editable.length > 0), editable.map(table => table.name));
 check('2 张表支持新增行', editable.filter(table => table.insertable).length === 2, editable.filter(table => table.insertable).map(table => table.name));

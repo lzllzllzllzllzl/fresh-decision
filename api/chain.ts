@@ -1,6 +1,7 @@
 import type { ServerResponse } from 'node:http';
 import { scenarioSchema, respond, errorResponse, preflight, type ApiRequest } from '../src/server/http.js';
 import { snapshotWithFallback, readChainData } from '../src/server/db.js';
+import { loadSelectionContext } from '../src/server/selectionContext.js';
 import { answerService, planPromotion, recommendAssortment, staticChainConfig, suggestAcquisition } from '../src/lib/chain.js';
 
 const numberParam = (value: string | null, fallback: number) => {
@@ -21,8 +22,9 @@ export default async function handler(req: ApiRequest, res: ServerResponse) {
     try { chain = await readChainData(); backend = 'neon'; } catch { chain = staticChainConfig(); }
     const objectiveParam = url.searchParams.get('objective') ?? 'revenue';
     const objective = objectiveParam === 'traffic' || objectiveParam === 'clearance' ? objectiveParam : 'revenue';
+    const selectionContext = await loadSelectionContext(snapshot.store.date);
     respond(res,200,{
-      selection: recommendAssortment(snapshot, chain, { budget: numberParam(url.searchParams.get('selectionBudget'), 300) }),
+      selection: recommendAssortment(snapshot, chain, { budget: numberParam(url.searchParams.get('selectionBudget'), 300), ...selectionContext }),
       promotion: planPromotion(snapshot, chain, {
         budget: numberParam(url.searchParams.get('promotionBudget'), 300),
         objective,

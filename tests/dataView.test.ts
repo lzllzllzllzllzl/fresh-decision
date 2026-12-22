@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { TABLE_SPECS } from '../src/server/tables';
 import { formatCell } from '../src/lib/dataView';
 
-test('17 张表都有业务名称、来源和影响；每列都有中文业务名', () => {
-  assert.equal(TABLE_SPECS.length, 17);
+test('18 张表都有业务名称、来源和影响；每列都有中文业务名', () => {
+  assert.equal(TABLE_SPECS.length, 18);
   for (const spec of TABLE_SPECS) {
     assert.ok(spec.label.length > 0, `${spec.name} 缺业务名称`);
     assert.ok(spec.description.length > 0, `${spec.name} 缺用途`);

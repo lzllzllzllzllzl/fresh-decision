@@ -7,6 +7,7 @@ import { existingColumns } from '../src/server/tables.js';
 import { computePlan } from '../src/lib/planner.js';
 import { buildActionPlan } from '../src/lib/actions.js';
 import { planPromotion, recommendAssortment, staticChainConfig, suggestAcquisition } from '../src/lib/chain.js';
+import { loadSelectionContext } from '../src/server/selectionContext.js';
 
 const actualSchema = z.object({
   id: z.string().uuid(), sessionId: sessionSchema,
@@ -40,11 +41,12 @@ export default async function handler(req: ApiRequest, res: ServerResponse) {
       // 行动单：采用时把当时的试销、投放、获客、补货动作一起存下来，历史记录不随当前配置改写。
       let chain = staticChainConfig();
       try { chain = await readChainData(); } catch { /* 配置表不可用时用静态配置 */ }
+      const selectionContext = await loadSelectionContext(snapshot.store.date);
       const actionPlan = buildActionPlan({
         snapshot, plan,
         promotion: planPromotion(snapshot, chain, { budget: c.budget, objective: 'revenue' }),
         acquisition: suggestAcquisition(snapshot, chain),
-        selection: recommendAssortment(snapshot, chain, { budget: 300 }),
+        selection: recommendAssortment(snapshot, chain, { budget: 300, ...selectionContext }),
       });
       // 表里还没有 actions 列时（迁移未跑）只存方案本身，不因为缺列让采用失败。
       const hasActions = (await existingColumns('action_records')).has('actions');

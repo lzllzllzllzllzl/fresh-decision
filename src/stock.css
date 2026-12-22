@@ -55,9 +55,25 @@
 .stock-card-flow b { font-weight: 600; color: #2f4a35; }
 .batch-inspector.stock-inspector > .stock-card > p { font-size: 10px; color: #7b8967; line-height: 1.8; border-top: 1px solid #dfe6d6; padding-top: 8px; margin: 0; }
 
-/* 鲜度日历的批次卡：右上角的数字点明是“剩余”。 */
-.paper-batch-top strong { font-size: 12px; color: #3d5236; }
-.paper-batch-top strong small { font-size: 9px; font-weight: 400; color: #a7b09b; margin-right: 1px; }
+/* 数字压在纸折上方，店主可以先读数字再看折痕。 */
+.freshness-priority { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 9px 16px; margin-top: 14px; padding: 10px 14px; border-left: 3px solid #a86933; background: #f4ead8; color: #70461f; }
+.freshness-priority > div { display: flex; align-items: baseline; gap: 6px 12px; flex-wrap: wrap; }
+.freshness-priority strong { font-size: 14px; overflow-wrap: anywhere; }
+.freshness-priority button { color: #70461f; font-size: 12px; text-decoration: underline; text-underline-offset: 3px; padding: 5px 0; }
+.paper-batch .paper-batch-top { align-items: baseline; flex-wrap: wrap; font-size: 10px; color: #626958; overflow-wrap: anywhere; }
+.paper-batch .paper-batch-top b { font-size: 10px; color: inherit; }
+.paper-batch .paper-batch-top .batch-today-label { color: #8b4d22; margin: 0; }
+.batch-key-figures { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 8px 0 6px; }
+.batch-key-figures > span { display: grid; align-content: start; gap: 1px; min-width: 0; color: #30432d; }
+.batch-key-figures > span > small { font-size: 11px; color: #515b48; }
+.batch-key-figures strong { font-size: clamp(22px, 2.3vw, 32px); line-height: 1.05; letter-spacing: -.04em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.batch-key-figures strong small { font-size: 11px; font-weight: 500; letter-spacing: 0; white-space: nowrap; }
+.is-urgent .batch-key-figures > span:first-child { color: #88491f; }
+.paper-batch .paper-batch-bottom { flex-wrap: wrap; align-items: baseline; }
+.paper-batch .freshness-state { font-size: 11px; color: #4f5848; }
+.paper-batch.is-urgent .freshness-state { color: #78461f; }
+.batch-outlook { display: block; font-size: 11px; color: #5d644e; margin-top: 3px; }
+.paper-batch:focus-visible, .freshness-priority button:focus-visible { outline: 2px solid #506a40; outline-offset: 3px; }
 
 @media (max-width: 1250px) {
   .stock-layout { grid-template-columns: minmax(0, 1fr) 242px; }

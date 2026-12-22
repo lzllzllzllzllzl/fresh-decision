@@ -1,4 +1,4 @@
-import type { WriteKind, WritePreview } from './writeTypes';
+import type { WriteKind, WritePreview } from './writeTypes.js';
 
 const API_BASE = (import.meta.env.VITE_API_BASE || '').replace(/\/$/, '');
 

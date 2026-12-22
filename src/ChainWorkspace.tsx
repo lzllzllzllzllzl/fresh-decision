@@ -52,13 +52,13 @@ export default function ChainWorkspace({ snapshot, plan, scenario, refreshKey = 
   /** 库存工具失败：交易与库存节点暂停，其余节点不受影响。 */
   blocked?: boolean;
 }) {
-  const [data, setData] = useState<ChainData | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [response, setResponse] = useState<{ key: string; data: ChainData | null } | null>(null);
   const [selectionBudget, setSelectionBudget] = useState(300);
   const [promotionBudget, setPromotionBudget] = useState(300);
   const [objective, setObjective] = useState<PromotionObjective>('revenue');
   const [serviceQuestion, setServiceQuestion] = useState('顾客说蓝莓坏了怎么赔？');
   const [serviceAnswer, setServiceAnswer] = useState<ServiceAnswer | null>(null);
+  const requestKey = `${scenario}:${selectionBudget}:${promotionBudget}:${objective}:${refreshKey}`;
 
   const fallback = useMemo<ChainData>(() => ({
     selection: recommendAssortment(snapshot, staticChainConfig(), { budget: selectionBudget }),
@@ -72,24 +72,29 @@ export default function ChainWorkspace({ snapshot, plan, scenario, refreshKey = 
 
   useEffect(() => {
     const controller = new AbortController();
-    setLoading(true);
     fetch(`${API_BASE}/api/chain?scenario=${scenario}&selectionBudget=${selectionBudget}&promotionBudget=${promotionBudget}&objective=${objective}`, { signal: controller.signal })
-      .then(response => response.json())
-      .then((result: ChainData) => { if (result?.selection) setData(result); })
-      .catch(() => { /* keep local fallback */ })
-      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+      .then(result => result.json())
+      .then((result: ChainData) => { if (!controller.signal.aborted) setResponse({ key: requestKey, data: result?.selection ? result : null }); })
+      .catch(() => { if (!controller.signal.aborted) setResponse({ key: requestKey, data: null }); });
     return () => controller.abort();
-  }, [scenario, selectionBudget, promotionBudget, objective, refreshKey]);
+  }, [scenario, selectionBudget, promotionBudget, objective, requestKey]);
 
-  const view = data ?? fallback;
+  const loading = response?.key !== requestKey;
+  const view = (!loading && response?.data) || fallback;
   // 统一行动单：同一场活动只算一次成本，三笔预算分开列，并给出库存与到期时间的可行性提示。
   const actionPlan = useMemo(() => buildActionPlan({ snapshot, promotion: view.promotion, acquisition: view.acquisition, selection: view.selection, plan }), [snapshot, view.promotion, view.acquisition, view.selection, plan]);
   const serviceConfig = useMemo(() => ({ ...staticChainConfig(), servicePolicies: view.service.policies }), [view.service.policies]);
-  const topSelection = summarizeSelection(view.selection.rows);
+  const orderableSelection = view.selection.rows.filter(row => row.conversionKnown && row.meetsMinOrder);
+  const trialNeedsCheck = view.selection.totalTrialCost > view.selection.budget || orderableSelection.length < view.selection.rows.length;
+  const topSelection = view.selection.totalTrialCost > view.selection.budget ? '' : summarizeSelection(orderableSelection);
+  const trialSeason = view.selection.season;
+  const trialWeather = trialSeason.weather;
+  const trialWeatherDays = trialWeather ? [...trialWeather.recent, ...trialWeather.forecast] : [];
+  const trialWeatherAvgMax = trialWeatherDays.length ? trialWeatherDays.reduce((sum, day) => sum + day.maxC, 0) / trialWeatherDays.length : null;
   // 投放摘要：上限和已分配是两件事，订单按类型分开写（两类客单价不同，不合成一个收入数）。
   const promotionKpi = [`已分配 ¥${money(view.promotion.allocated)} / 上限 ¥${money(view.promotion.budget)}`, ...view.promotion.byOrderType.map(totals => `${totals.label} ${totals.orders} 单`)].join(' · ');
   const nodeKpi: Record<string, string> = {
-    selection: topSelection || '暂无候选',
+    selection: topSelection || (trialNeedsCheck ? '试销条件待核对' : '暂无候选'),
     promotion: promotionKpi,
     acquisition: view.acquisition.peakDays.map(day => day.day).join('、') || '样本不足',
     service: `${view.service.policies.length} 类政策`,
@@ -130,14 +135,23 @@ export default function ChainWorkspace({ snapshot, plan, scenario, refreshKey = 
       <section className="chain-card" id="chain-selection">
         <header className="chain-card-head">
           <span className="chain-card-icon"><ShoppingBag size={18} /></span>
-          <div><h3>选品 · 下一批进什么</h3><p>毛利 × 同品类趋势 × 货架期 × 损耗风险</p></div>
+          <div><h3>选品 · 下一批进什么</h3><p>先看推荐依据，再决定要不要小批试卖</p></div>
           <span className="chain-badge">试销估算</span>
         </header>
-        <p className="chain-recommendation">{view.selection.recommendation}</p>
-        <div className="chain-control"><span>试销预算</span><select aria-label="选品试销预算" value={selectionBudget} onChange={event => setSelectionBudget(Number(event.target.value))}>{[200, 300, 500, 800].map(value => <option key={value} value={value}>¥{value}</option>)}</select><span className="chain-control-note">试销成本 ¥{money(view.selection.totalTrialCost)}</span></div>
-        <div className="chain-table-wrap"><table className="chain-table"><thead><tr><th>候选</th><th>毛利</th><th>货架期</th><th>试销</th></tr></thead><tbody>{view.selection.rows.map(row => <tr key={row.id}><td><strong>{row.name}</strong><small>{row.spec} · {row.category}</small></td><td>{Math.round(row.marginRatio * 100)}%<small>¥{money(row.margin)}/{row.unit}</small></td><td>{row.shelfLifeDays} 天<small>损耗 {row.lossRisk === 'low' ? '低' : row.lossRisk === 'medium' ? '中' : '高'}</small></td><td><b>{row.suggestedTrial}</b> {row.unit}<small>¥{money(row.trialCost)}{row.categoryTrend === null ? ' · 无同品类数据' : ` · 同品类 ${row.categoryTrend}×`}</small><small className={row.meetsMinOrder ? '' : 'is-alert'}>{row.conversionKnown ? `起订 ${row.minOrder} ${row.purchaseUnit}` : '缺少换算依据，未校验起订量'}{row.conversionKnown && row.purchaseUnit !== row.unit ? `（1 ${row.purchaseUnit} = ${row.unitsPerPurchaseUnit} ${row.unit}）` : ''}{row.conversionKnown && !row.meetsMinOrder ? '，低于起订量' : ''}</small></td></tr>)}</tbody></table></div>
-        <p className="chain-warn">{view.selection.warnings[0]}</p>
-        {view.selection.warnings.length > 1 && <p className="chain-warn chain-warn-units">{view.selection.warnings.slice(1).map((text, index) => <span key={index}>{text}</span>)}</p>}
+        <p className="chain-recommendation" aria-live="polite">{loading ? '正在按当前预算计算…' : view.selection.recommendation}</p>
+        <div className="chain-control"><span>试销预算</span><select aria-label="选品试销预算" value={selectionBudget} onChange={event => setSelectionBudget(Number(event.target.value))}>{[200, 300, 500, 800].map(value => <option key={value} value={value}>¥{value}</option>)}</select><span className="chain-control-note">{trialNeedsCheck ? '候选成本（待核对）' : '试销成本'} ¥{money(view.selection.totalTrialCost)}</span></div>
+        <p className="trial-season"><strong>{trialSeason.city} · {trialSeason.seasonLabel}（{trialSeason.date}）</strong><span>季节供给 {Math.round(trialSeason.seasonWeight * 100)}% + 本店经营 {Math.round(trialSeason.storeWeight * 100)}% + 天气最多 ±{trialSeason.weatherMaxPoints}</span><small>{trialWeather ? `近 6 天平均最高 ${trialWeatherAvgMax?.toFixed(1)}°C` : '实时天气未取到，本次未做天气调整'} · {trialSeason.seasonSource === 'neon' ? '季节分读取 Neon fruit_season_scores' : '季节分使用本地回退'}</small></p>
+        <div className="chain-table-wrap"><table className="chain-table"><thead><tr><th>优先级</th><th>候选</th><th>毛利</th><th>货架期</th><th>试销</th></tr></thead><tbody>{view.selection.rows.map(row => <tr key={row.id}><td><b>#{row.rank}</b><small>{row.priorityScore} 分</small></td><td><strong>{row.name}</strong><small>{row.spec} · {row.category}</small><small>季节 {row.seasonScore} / 经营 {row.storeScore}{row.weatherPoints ? ` / 天气 ${row.weatherPoints > 0 ? '+' : ''}${row.weatherPoints}` : ''}</small></td><td>{Math.round(row.marginRatio * 100)}%<small>¥{money(row.margin)}/{row.unit}</small></td><td>{row.shelfLifeDays} 天<small>损耗 {row.lossRisk === 'low' ? '低' : row.lossRisk === 'medium' ? '中' : '高'}</small></td><td><b>{row.suggestedTrial}</b> {row.unit}<small>¥{money(row.trialCost)}{row.categoryTrend === null ? ' · 无同品类数据' : ` · 同品类 ${row.categoryTrend}×`}</small><small className={row.meetsMinOrder ? '' : 'is-alert'}>{row.conversionKnown ? `起订 ${row.minOrder} ${row.purchaseUnit}` : '缺少换算依据，未校验起订量'}{row.conversionKnown && row.purchaseUnit !== row.unit ? `（1 ${row.purchaseUnit} = ${row.unitsPerPurchaseUnit} ${row.unit}）` : ''}{row.conversionKnown && !row.meetsMinOrder ? '，低于起订量' : ''}</small></td></tr>)}</tbody></table></div>
+        <details className="chain-basis trial-basis"><summary>展开看：优先级排名、季节与天气依据</summary>
+          <p><strong>怎么排：</strong>优先级 = 深圳当季供给分 × 75% + 本店经营分 × 25% + 深圳天气调整（最多 ±8）。季节分每次从{trialSeason.seasonSource === 'neon' ? 'Neon 的 fruit_season_scores 表' : '本地静态映射'}读取，四季分值不同；本店经营分看参考毛利、同品类近 7 日趋势（排除缺货日）、货架期和损耗；天气取深圳近 3 天与未来 3 天（Open-Meteo），偏凉时下调西瓜、柠檬、凤梨等对温度敏感的品类，未来三天至少两天高温或明显降雨时下调短保品。预算和起订量只决定本轮试销量，不改变优先级名次。</p>
+          <p>商品参数：{view.backend === 'neon' ? 'Neon 选品配置表' : '本地配置'}；在售商品销量：{view.source === 'neon' ? 'Neon 销售底表（含系统初始流水）' : '本地备用快照'}。没有深圳分品类销量和客群偏好；季节分是公开产地上市窗口的人工映射，天气调整是经营假设，均不是销量预测。</p>
+          <p className="trial-weather-line">{trialWeather ? `深圳 ${trialWeather.date}：近 3 天 ${trialWeather.recent.map(day => `${day.date.slice(5)} ${day.maxC}°C/${day.minC}°C`).join('、')}；未来 3 天 ${trialWeather.forecast.map(day => `${day.date.slice(5)} ${day.maxC}°C/${day.minC}°C${day.precipitationMm > 0 ? ` 雨 ${day.precipitationMm}mm` : ''}`).join('、')}。天气来源：${trialSeason.weatherSource.title}（${trialWeather.fetchedAt.slice(0, 16).replace('T', ' ')} UTC 抓取）。` : '深圳实时天气未取到，本次未做天气调整；季节供给分和本店经营分仍生效。'}</p>
+          <div className="chain-table-wrap"><table className="chain-table trial-ranking"><thead><tr><th>排名</th><th>水果</th><th>季节分</th><th>本店经营分</th><th>天气</th><th>优先级</th><th>本轮</th></tr></thead><tbody>{view.selection.ranking.map(item => <tr key={item.id} className={item.selected ? 'is-selected' : ''}><td>{item.rank === null ? '—' : `#${item.rank}`}</td><td><strong>{item.name}</strong><small>{item.category} · {item.mapped ? item.source : '未收录在季节分表'}</small></td><td>{item.seasonScore === null ? '—' : item.seasonScore}</td><td>{item.storeScore}</td><td>{item.mapped ? (trialWeather ? `${item.weatherPoints > 0 ? '+' : ''}${item.weatherPoints}` : '未调整') : '—'}</td><td><b>{item.priorityScore === null ? '—' : item.priorityScore}</b></td><td>{item.selected ? '试销' : item.mapped ? '未选' : '待补映射'}</td></tr>)}</tbody></table></div>
+          {view.selection.rows.map(row => <p key={row.id}><strong>#{row.rank} {row.name}：</strong>{row.reason}</p>)}
+          <p>深圳本地价格背景：{trialSeason.retailReference.title}（{trialSeason.retailReference.period}）监测均价：{Object.values(trialSeason.retailReference.fruit).map(item => `${item.category} ¥${item.pricePer500g}/500g`).join('、')}。这是监测品类月均价，只作本地参考，不直接参与评分，也不等于门店销量。</p>
+        </details>
+        <p className="chain-warn chain-warn-units">{view.selection.warnings.map(text => <span key={text}>{text}</span>)}</p>
+        <p className="trial-review"><strong>试卖完看什么</strong> 到可售截止日记下进货数、卖出数、实收和报损。实收还没覆盖这批采购款，先不补；覆盖了，再看报损和动销决定要不要扩大。</p>
         <button className="chain-ask" disabled={chatBusy} onClick={() => onAsk(`试销预算 ${selectionBudget} 元，下一批进什么新品类？给我试销建议和理由。`)}>问助手：下一批进什么<ArrowRight size={14} /></button>
       </section>
 

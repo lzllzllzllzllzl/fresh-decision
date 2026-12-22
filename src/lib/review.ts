@@ -1,4 +1,4 @@
-import type { ActionRecord } from './types';
+import type { ActionRecord } from './types.js';
 
 const money = (value: number) => value.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
