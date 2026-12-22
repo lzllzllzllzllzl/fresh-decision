@@ -58,6 +58,23 @@ test('模型的选择必须指向真实候选或在杠杆范围内，否则退�
   assert.deepEqual(stringBuffer?.levers, { pricing: 'clearance', bufferPct: 0.08, demandLevel: 'base' });
 });
 
+test('模型把候选 id 写进给店主看的文字时，统一替换成中文杠杆说法', () => {
+  const decoded = validateDecision({
+    choiceId: 'balanced-0-high', headline: 'balanced-0-high 更合适',
+    reason: 'balanced-0-high 与 balanced-8-high、balanced-15-high 缺货风险同为 0 盒，balanced-0-high 明日余量最少。',
+    watch: '留意 clearance-0-base 的到期余货', actions: ['按 balanced-0-high 执行'],
+    rejected: [{ choiceId: 'steady-15-high', why: 'steady-15-high 到期余货更多' }],
+  }, candidates);
+  assert.ok(decoded);
+  assert.equal(decoded.headline, '平衡经营（缓冲 0%、需求偏高）更合适');
+  assert.match(decoded.reason, /平衡经营（缓冲 0%、需求偏高）与平衡经营（缓冲 8%、需求偏高）/);
+  assert.doesNotMatch(decoded.reason, /balanced-/);
+  assert.doesNotMatch(decoded.watch, /clearance-/);
+  assert.doesNotMatch(decoded.actions[0], /balanced-/);
+  assert.doesNotMatch(decoded.rejected[0].why, /steady-/);
+  assert.equal(decoded.rejected[0].choiceId, 'steady-15-high');
+});
+
 test('理由里的金额和三位数要能在候选结果里找到，百分比和个位数不核对', () => {
   const facts = factNumbers(snapshot, budget, pick('balanced-8-base'));
   const revenue = pick('balanced-8-base').estimatedTodayRevenue;
